@@ -19,7 +19,11 @@ protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
 ```
 
 - A tár egy NAS-megosztáson van, gitben nincs. A helye a szerver beállítása
-  (gépenként más lehet); a pontos helye még nyitott (`TODO.md`).
+  (gépenként más lehet); a pontos helye még nyitott (`TODO.md`). **A tár gyökerét
+  előre létre kell hozni**: a `fw_pack` csak a típus-alkönyvtárat hozza létre,
+  elírt útvonalra nem ír.
+- **A képek titkot is tartalmaznak** (a bróker jelszavát, rtum_io D-005), ezért a tár
+  csak a jogosultaknak legyen olvasható.
 - Az első szint az eszköztípus (a topic-ág neve, `fw/<típus>/...`), a második a
   verzió.
 - **A verziókönyvtárat (a képet és a kísérőfájlt) a közös `tools/fw_pack.py`
@@ -47,7 +51,10 @@ protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
 
   A `fw_pack` megtagadja a csomagolást, ha:
   - a commiton nincs `vX.Y.Z` tag, a repó `HEAD`-je nem a kiadási commit, vagy a
-    munkakönyvtárban commitolatlan változás van (a kép nem a tagből fordult);
+    munkakönyvtárban commitolatlan változás van (a kép nem a tagből fordult). Ez
+    akkor is megakadályozza a csomagolást, ha a `CMakeLists.txt` toolchain-sora
+    gépenként át van írva: a kiadást olyan gépen kell fordítani, ahol a sor az
+    eredeti;
   - a képben nincs érvényes programinformációs tábla, a programhossz nem egyezik a
     fájl hosszával, nagyobb a mezőhossznál vagy 256 KB-nál, vagy a táblabeli MD5 nem
     egyezik a számolttal (nem a `binprepare` utáni kép);

@@ -24,6 +24,8 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 - **A firmware-tár pontos helye** a NAS-on, és hogyan éri el az egyes gépeken futó
   szerver (az elv: DECISIONS.md D-001). (2026-12-02)
+  - a képekben benne van a bróker jelszava (rtum_io D-005): a tár olvasását korlátozni
+    kell, ez a hely megválasztásakor szempont.
   - a kísérőfájl és a `current` leírása: `docs/firmware_tar.md` (D-002).
 - **Hol tartja a bróker adatait és a kulcsokat**, úgy, hogy gitbe ne kerüljenek, és
   gépenként beállíthatók legyenek (helyi konfigurációs fájl a repón kívül, környezeti
