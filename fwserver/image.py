@@ -86,3 +86,28 @@ def check_image(data: bytes, max_length: int) -> ImageInfo:
       f"a tablabeli MD5 ({stored.hex()}) nem egyezik a szamolttal "
       f"({computed.hex()}); nem a binprepare utani app-kep?")
   return ImageInfo(idx, field_length, prg_length, computed.hex())
+
+
+def make_test_image(length: int = 4096, seed: int = 0, table_at: int = 0x188,
+                    field: int = 0x3C000, prg: int | None = None,
+                    md5_ok: bool = True) -> tuple:
+  """Synthetic application image with a filled program info table.
+
+  For tests and trials only (tools/fw_e2e.py): no real firmware, no secrets.
+  Returns (image bytes, image id).
+  """
+  data = bytearray((i * 7 + 3 + seed) & 0xFF for i in range(length))
+  # keep 0x55 runs out of the area before the table
+  for i in range(min(table_at, len(data))):
+    if data[i] == 0x55:
+      data[i] = 0x54
+  struct.pack_into("<III", data, table_at, 0x55555555, field,
+                   length if prg is None else prg)
+  data[table_at + MD5_OFFSET:table_at + MD5_OFFSET + MD5_SIZE] = bytes(MD5_SIZE)
+  struct.pack_into("<I", data, table_at + TABLE_SIZE - 4, TABLE_END)
+  digest = hashlib.md5(data).digest()
+  if not md5_ok:
+    digest = bytes(MD5_SIZE)
+  data[table_at + MD5_OFFSET:table_at + MD5_OFFSET + MD5_SIZE] = digest[::-1]
+  return bytes(data), digest.hex()
+

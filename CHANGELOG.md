@@ -19,6 +19,9 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   - a `data` fejléce 26 B, darabonkénti CRC-32/MPEG-2-vel; aláírás még nincs
   - beállítás: `<adatgyökér>/config.toml` (minta: *config.example.toml*, D-003)
   - függőség: paho-mqtt 2.x (*requirements.txt*, D-004)
+- `tools/fw_e2e.py`: a szerver próbája a valódi brókeren, eszköz nélkül (külön
+  topic-előtaggal, mesterséges képpel); ehhez a szerver `--store`, `--prefix`,
+  `--client-id` kapcsolót kapott (*docs/server.md*).
 
 ### Changed
 
@@ -36,7 +39,10 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 - Szerver: egységtesztek (`tests/test_server.py`), köztük egy teljes letöltés szimulált
   eszközzel (CRC- és MD5-ellenőrzés, a kép összerakása); elérhetetlen brókerrel az
-  indulás, az újrapróbálás és a leállás. Valódi brókeren és eszközön még nem.
+  indulás, az újrapróbálás és a leállás.
+- Szerver a valódi brókeren (2026-12-02): `tools/fw_e2e.py` sikeres, 20000 B-os
+  mesterséges kép, 8 szándékosan eldobott darab újrakérve
+  (*docs/notes/2026-12-02-e2e-proba.md*). Valódi eszközön még nem.
 - `fw_pack`: egységtesztek (`tests/`); a 2026-12-02 17:08-as `rtum_io_app.bin`-en
   (76448 B) próbacsomagolás `--no-tag-check`-kel, az MD5 (`afd07acf…0a45`) egyezik a
   független számítással és a táblabelivel.

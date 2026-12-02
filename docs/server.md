@@ -14,6 +14,10 @@ A projekt gyökeréből, a virtuális környezet Pythonjával (telepítés: `REA
 ~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver --data DIR --debug
 ```
 
+Próbához, egy futó szerver mellett: `--store DIR` (más firmware-tár), `--prefix P`
+(más topic-előtag), `--client-id ID` (más MQTT-azonosító); ezek felülírják a
+`config.toml`-et. Ezeket használja a `tools/fw_e2e.py`.
+
 Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vagy a
 `config.toml` hiányzik vagy hibás.
 
@@ -22,7 +26,8 @@ Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vag
 Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
 
 - **Bejelentés:** `info_interval`-onként (60 s) újraolvassa a `<típus>/current`-et, és
-  ha van érvényes kép, elküldi az `info`-t (QoS 0, retain nélkül). A `current`
+  ha van érvényes kép, elküldi az `info`-t (QoS 0, retain nélkül). Ha nincs kapcsolat
+  (pl. induláskor), 1 s múlva újrapróbálja, nem vár egy teljes periódust. A `current`
   változását így legfeljebb egy perc alatt követi. Ha a `current` hiányzik, a típusra
   nem jelent be semmit; ha hibás, vagy a kép nem tölthető be, szintén nem, és ezt
   figyelmeztetésként naplózza. Új kép betöltésekor a régi képre gyűjtött kérések
@@ -70,6 +75,21 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `stuck_timeout` | 120.0 | s előrehaladás nélkül: figyelmeztetés |
 | `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
 
+## Próba eszköz nélkül: `tools/fw_e2e.py`
+
+Elindítja a szervert `fwtest` előtaggal és egy mesterséges képpel egy ideiglenes
+tárban, és egy eszközt játszik: `info` → `req` → `data` (CRC és MD5 ellenőrzése, az első
+körben minden 5. darab szándékosan eldobva) → `verify` → `reboot` / `run`. Sikeres, ha a
+kép hibátlan, és a szerver naplózza a frissítést (kb. 10 s).
+
+```sh
+~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py [--data DIR] [--drop N] [--size B]
+```
+
+A kép szándékosan mesterséges: a valódi kép a bróker jelszavát is viszi, és aki a
+`data` topicra feliratkozik, megkapja. Az első eredmény:
+`docs/notes/2026-12-02-e2e-proba.md`.
+
 ## Napló
 
 A konzolra és a `<adatgyökér>/log/fw_server.log`-ba (1 MB, 5 régi példány). A
@@ -85,4 +105,5 @@ A konzolra és a `<adatgyökér>/log/fw_server.log`-ba (1 MB, 5 régi példány)
 | `fwserver/crc.py` | CRC-32/MPEG-2 |
 | `fwserver/config.py` | a `config.toml` beolvasása és ellenőrzése |
 | `fwserver/store.py` | a firmware-tár: `current`, a kép betöltése |
-| `fwserver/image.py`, `sidecar.py` | a kép és a kísérőfájl ellenőrzése (a `fw_pack`-kal közös) |
+| `fwserver/image.py`, `sidecar.py` | a kép és a kísérőfájl ellenőrzése (a `fw_pack`-kal közös); mesterséges kép próbához |
+| `tools/fw_e2e.py` | próba a valódi brókeren, eszköz nélkül |

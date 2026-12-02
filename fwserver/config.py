@@ -91,7 +91,7 @@ def load(path: Path) -> Config:
     raise ConfigError(f"{path}: [server] chunk: {CHUNK_SIZES} egyike kell")
   if not 0 < broker.port < 65536:
     raise ConfigError(f"{path}: [broker] port: hibas")
-  if "/" in server.topic_prefix or "+" in server.topic_prefix or not server.topic_prefix:
+  if not server.topic_prefix or any(c in server.topic_prefix for c in "/+#"):
     raise ConfigError(f"{path}: [server] topic_prefix: hibas")
   for key in ("info_interval", "chunk_interval", "idle_timeout", "stuck_timeout",
               "reboot_timeout"):

@@ -5,7 +5,6 @@ Run from the project root:  python3 -B -m unittest discover -s tests
 
 import hashlib
 import os
-import struct
 import subprocess
 import sys
 import tempfile
@@ -16,36 +15,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from fwserver.image import ImageError, check_image  # noqa: E402
+from fwserver.image import make_test_image as make_image  # noqa: E402
 from fwserver.sidecar import SidecarError, load  # noqa: E402
-
-TABLE_AT = 0x188
-FIELD = 0x3C000
-
-
-def make_image(length=4096, table_at=TABLE_AT, field=FIELD, prg=None,
-               md5_ok=True):
-  """Synthetic app image with a filled program info table."""
-  data = bytearray((i * 7 + 3) & 0xFF for i in range(length))
-  # keep 0x55 runs out of the area before the table
-  for i in range(min(table_at, len(data))):
-    if data[i] == 0x55:
-      data[i] = 0x54
-  struct.pack_into("<III", data, table_at, 0x55555555, field,
-                   length if prg is None else prg)
-  data[table_at + 12:table_at + 28] = bytes(16)
-  struct.pack_into("<I", data, table_at + 28, 0xAAAAAAAA)
-  digest = hashlib.md5(data).digest()
-  if not md5_ok:
-    digest = bytes(16)
-  data[table_at + 12:table_at + 28] = digest[::-1]
-  return bytes(data), digest.hex()
-
 
 class ImageTest(unittest.TestCase):
   def test_valid(self):
     data, md5 = make_image()
     info = check_image(data, 256 * 1024)
-    self.assertEqual(info.table_offset, TABLE_AT)
+    self.assertEqual(info.table_offset, 0x188)
     self.assertEqual(info.prg_length, len(data))
     self.assertEqual(info.md5, md5)
     self.assertNotEqual(md5, hashlib.md5(data).hexdigest())

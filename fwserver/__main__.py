@@ -6,6 +6,7 @@ Run from the project root with the venv's Python (README.md):
 """
 
 import argparse
+import dataclasses
 import logging
 import logging.handlers
 import queue
@@ -27,6 +28,10 @@ def parse_args(argv):
   p.add_argument("--data", type=Path, default=DEFAULT_DATA,
                  help=f"az adatgyoker (alapertek: {DEFAULT_DATA})")
   p.add_argument("--debug", action="store_true", help="reszletes naplo")
+  # overrides for trials next to a running server (tools/fw_e2e.py)
+  p.add_argument("--store", type=Path, help="firmware-tar (alapertek: <adatgyoker>/firmware)")
+  p.add_argument("--prefix", help="topic-elotag (felulirja a config.toml-et)")
+  p.add_argument("--client-id", help="MQTT kliensazonosito (felulirja a config.toml-et)")
   return p.parse_args(argv)
 
 
@@ -100,6 +105,16 @@ def run(args) -> int:
   except ConfigError as e:
     print(f"fwserver: hiba: {e}", file=sys.stderr)
     return 1
+  if args.prefix:
+    if "/" in args.prefix or "+" in args.prefix or "#" in args.prefix:
+      print(f"fwserver: hiba: hibas topic-elotag: {args.prefix}", file=sys.stderr)
+      return 1
+    cfg = dataclasses.replace(cfg, server=dataclasses.replace(cfg.server,
+                                                             topic_prefix=args.prefix))
+  if args.client_id:
+    cfg = dataclasses.replace(cfg, broker=dataclasses.replace(cfg.broker,
+                                                             client_id=args.client_id))
+  store = (args.store or data / "firmware").resolve()
   setup_logging(data, args.debug)
 
   inbox = queue.Queue()
@@ -111,7 +126,7 @@ def run(args) -> int:
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
-  core = ServerCore(cfg.server, data / "firmware", publish)
+  core = ServerCore(cfg.server, store, publish)
   stop = []
   client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
   holder["client"] = client
@@ -119,8 +134,8 @@ def run(args) -> int:
   signal.signal(signal.SIGINT, lambda *_: stop.append(1))
   signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
 
-  log.info("fw_server indul; adatgyoker: %s, broker: %s:%d", data, cfg.broker.host,
-           cfg.broker.port)
+  log.info("fw_server indul; adatgyoker: %s, tar: %s, broker: %s:%d, elotag: %s", data, store,
+           cfg.broker.host, cfg.broker.port, cfg.server.topic_prefix)
   client.connect_async(cfg.broker.host, cfg.broker.port, keepalive=cfg.broker.keepalive)
   client.loop_start()
   try:

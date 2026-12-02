@@ -21,14 +21,14 @@ nincsenek eldöntve.
 ## Állapot
 
 Fejlesztés alatt: kész a szerver 1. fázisa (letöltés MD5-tel és darabonkénti CRC-vel,
-aláírás nélkül) és a `tools/fw_pack.py`; valódi brókeren és eszközön még nincs
-kipróbálva. Kiadás még nem volt (lásd `CHANGELOG.md`).
+aláírás nélkül) és a `tools/fw_pack.py`; a valódi brókeren szimulált eszközzel
+kipróbálva (`tools/fw_e2e.py`), valódi eszközön még nem. Kiadás még nem volt (lásd `CHANGELOG.md`).
 
 ## Felépítés
 
 ```
 fwserver/   a szerver (python -m fwserver); a tools/ is ezt használja
-tools/      fw_pack.py: kiadott kép elhelyezése a firmware-tárban
+tools/      fw_pack.py: kiadott kép a firmware-tárba; fw_e2e.py: próba eszköz nélkül
 tests/      egységtesztek
 docs/       leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
 data/       a szerver adatgyökere; NINCS gitben (lásd lent)
