@@ -1,0 +1,115 @@
+"""The sidecar file (.toml) next to each image in the firmware store.
+
+Format: docs/firmware_tar.md.  Written by tools/fw_pack.py, read and
+checked by the server.
+"""
+
+import re
+import tomllib
+from datetime import datetime
+from pathlib import Path
+
+from .image import ImageError, check_image
+
+FORMAT = 1
+
+# Device types (topic branch names) and the largest image each accepts.
+# rtucms (RTUC_MASTER, ESP32) is not covered yet: fw_mqtt.md.
+APPSTORE_SIZE = 256 * 1024
+DEVICE_TYPES = {
+  "rtumio": APPSTORE_SIZE,
+  "rtumsw": APPSTORE_SIZE,
+  "rtucsl": APPSTORE_SIZE,
+}
+
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
+MD5_RE = re.compile(r"[0-9a-f]{32}")
+
+
+class SidecarError(Exception):
+  """The sidecar file or its image is not valid."""
+
+
+def check_fields(dev_type: str, version: str, project: str, commit: str,
+                 released: datetime) -> None:
+  if dev_type not in DEVICE_TYPES:
+    raise SidecarError(
+      f"ismeretlen eszkoztipus: {dev_type!r} "
+      f"(ismert: {', '.join(sorted(DEVICE_TYPES))})")
+  if not VERSION_RE.fullmatch(version):
+    raise SidecarError(f"a verzio nem X.Y.Z alaku: {version!r}")
+  if not NAME_RE.fullmatch(project):
+    raise SidecarError(f"ervenytelen projektnev: {project!r}")
+  if not COMMIT_RE.fullmatch(commit):
+    raise SidecarError(f"a commit nem teljes, kisbetus hash: {commit!r}")
+  if released.tzinfo is None:
+    raise SidecarError("a kiadas idejebol hianyzik az eltolas (idozona)")
+
+
+def render(dev_type: str, version: str, file_name: str, length: int,
+           md5: str, project: str, commit: str, released: datetime) -> str:
+  """Return the sidecar text.  All values must be checked already."""
+  if not NAME_RE.fullmatch(file_name) or not MD5_RE.fullmatch(md5):
+    raise SidecarError(f"ervenytelen fajlnev vagy MD5: {file_name!r}, {md5!r}")
+  return (
+    f"format  = {FORMAT}\n"
+    "\n"
+    "[firmware]\n"
+    f'type    = "{dev_type}"\n'
+    f'version = "{version}"\n'
+    f'file    = "{file_name}"\n'
+    f"len     = {length}\n"
+    f'md5     = "{md5}"\n'
+    "\n"
+    "[source]\n"
+    f'project  = "{project}"\n'
+    f'commit   = "{commit}"\n'
+    f"released = {released.isoformat()}\n"
+  )
+
+
+def load(toml_path: Path) -> dict:
+  """Load a sidecar and check it against its directory and image.
+
+  The store layout is <store>/<type>/<version>/<file> + <stem>.toml.
+  Returns the parsed sidecar.
+  """
+  try:
+    with open(toml_path, "rb") as f:
+      sc = tomllib.load(f)
+  except (OSError, tomllib.TOMLDecodeError) as e:
+    raise SidecarError(f"{toml_path}: nem olvashato: {e}") from e
+  if sc.get("format") != FORMAT:
+    raise SidecarError(f"{toml_path}: ismeretlen format: {sc.get('format')!r}")
+  try:
+    fw = sc["firmware"]
+    src = sc["source"]
+    dev_type, version, file_name = fw["type"], fw["version"], fw["file"]
+    length, md5 = fw["len"], fw["md5"]
+    check_fields(dev_type, version, src["project"], src["commit"],
+                 src["released"])
+  except (KeyError, TypeError, AttributeError) as e:
+    raise SidecarError(f"{toml_path}: hianyzo vagy hibas mezo: {e}") from e
+  except SidecarError as e:
+    raise SidecarError(f"{toml_path}: {e}") from e
+  vdir = toml_path.parent
+  if vdir.name != version or vdir.parent.name != dev_type:
+    raise SidecarError(
+      f"{toml_path}: a tipus/verzio ({dev_type}/{version}) nem egyezik "
+      f"a konyvtarral ({vdir.parent.name}/{vdir.name})")
+  if not NAME_RE.fullmatch(file_name) or Path(file_name).stem != toml_path.stem:
+    raise SidecarError(f"{toml_path}: a kepfajl neve nem illik hozza: {file_name!r}")
+  try:
+    data = (vdir / file_name).read_bytes()
+    info = check_image(data, DEVICE_TYPES[dev_type])
+  except OSError as e:
+    raise SidecarError(f"{toml_path}: a kep nem olvashato: {e}") from e
+  except ImageError as e:
+    raise SidecarError(f"{vdir / file_name}: {e}") from e
+  if info.prg_length != length or info.md5 != md5:
+    raise SidecarError(
+      f"{toml_path}: a len/md5 ({length}, {md5}) nem egyezik a kepbol "
+      f"szamolttal ({info.prg_length}, {info.md5})")
+  return sc

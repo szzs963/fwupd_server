@@ -30,14 +30,34 @@ protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
 
   ```sh
   python3 -B <fw_server>/tools/fw_pack.py --type rtumio --version 0.1.0 \
-      --project szzs_sw_rtum_io --commit <teljes hash> \
       --bin build/bin/rtum_io_app.bin --out <tár>
   ```
 
-  A `fw_pack` ugyanazzal a kóddal számolja az MD5-öt, amellyel a szerver betöltéskor
-  ellenőriz, és elutasítja a képet, ha nincs benne érvényes programinformációs tábla,
-  vagy a programhossz nem egyezik a fájl hosszával. A 2. fázisban az aláírás is itt
-  készül. (A `fw_pack` még nincs megírva, `TODO.md`.)
+  | Kapcsoló | Jelentés | Alapérték |
+  |---|---|---|
+  | `--type` | eszköztípus (`rtumio`, `rtumsw`, `rtucsl`) | kötelező |
+  | `--version` | a kiadás verziója, `X.Y.Z` | kötelező |
+  | `--bin` | az app-kép | kötelező |
+  | `--out` | a firmware-tár gyökere; léteznie kell | kötelező |
+  | `--repo` | a firmware-projekt git-repója | `.` |
+  | `--project` | `source.project` | a repó könyvtárneve |
+  | `--commit` | `source.commit` | a repó `HEAD`-je |
+  | `--released` | `source.released`, eltolással | a commit ideje (`%cI`) |
+  | `--no-tag-check` | a tag- és tisztaság-ellenőrzés kikapcsolása, csak próbához | |
+
+  A `fw_pack` megtagadja a csomagolást, ha:
+  - a commiton nincs `vX.Y.Z` tag, a repó `HEAD`-je nem a kiadási commit, vagy a
+    munkakönyvtárban commitolatlan változás van (a kép nem a tagből fordult);
+  - a képben nincs érvényes programinformációs tábla, a programhossz nem egyezik a
+    fájl hosszával, nagyobb a mezőhossznál vagy 256 KB-nál, vagy a táblabeli MD5 nem
+    egyezik a számolttal (nem a `binprepare` utáni kép);
+  - a `<tár>/<típus>/<verzió>/` már létezik.
+
+  Az MD5-öt ugyanazzal a kóddal számolja (`fwserver/image.py`, a mysc
+  `bootloader.c` szerint), amellyel a szerver betöltéskor ellenőriz. A könyvtárat
+  egy ideiglenes helyen rakja össze, a szerver módján ellenőrzi, és csak utána
+  nevezi át a helyére. A `current`-hez nem nyúl. A 2. fázisban az aláírás is itt
+  készül.
 
 ## A bejelentett verzió: `current`
 

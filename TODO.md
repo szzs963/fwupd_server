@@ -15,8 +15,6 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
     típusonként kapja a szabályokat.
 - Egy eszköztípus-ágra egyszerre csak egy szerverpéldány küldhet; ha a szerver több
   gépen fut, ezt ki kell zárni (pl. zár, vagy kijelölt gép). (2026-12-02)
-- `tools/fw_pack.py`: a verziókönyvtár és a `.toml` elkészítése, a kép ellenőrzése
-  (`docs/firmware_tar.md`, D-002); a szerverrel közös MD5-kóddal. (2026-12-02)
 - Az első programkód: bejelentés, darabolt küldés, kérések fogadása. (2026-12-02)
 - Ed25519-aláírás a firmware-képen; a titkos kulcs csak a kiadó gépen. (2026-12-02)
   - az eszközoldali ellenőrzés a mysc-ben kész (a kiadás várhatóan a mysc 1.22.0); az
@@ -30,6 +28,4 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 - **Hol tartja a bróker adatait és a kulcsokat**, úgy, hogy gitbe ne kerüljenek, és
   gépenként beállíthatók legyenek (helyi konfigurációs fájl a repón kívül, környezeti
   változó, …). (2026-12-02)
-- Python-stílusleírás a közös szabályok közé (`claude/sw/`), a C és Rust mintájára;
-  a felhasználóval egyeztetendő. (2026-12-02)
 - A verziószám forrása és kezelése Python-projektben (`claude/sw/verzio_sw.md`). (2026-12-02)

@@ -2,13 +2,14 @@
 
 @/media/wrkvol/Projects/claude/sw/sw.md
 
+@/media/wrkvol/Projects/claude/sw/my_python_style.md
+
 @README.md
 
 ## A projekt sajátosságai
 
-- **Python-projekt, közös Python-stílusleírás még nincs** (`claude/sw/` alatt csak
-  C és Rust van); amíg nincs, a PEP 8 az irány, és a stílusleírás megírása a
-  felhasználóval egyeztetendő (`TODO.md`).
+- **A szerver és az eszközei közös kódja az `fwserver/` csomag** (a kép ellenőrzése,
+  a kísérőfájl): a `tools/` szkriptjei is ezt használják, másolat nem készül.
 - **A protokoll gazdája az eszközoldal** (`../szzs_sw_rtum_io/docs/`): a topicokat,
   az üzenetformátumot ott tervezik a felhasználóval; itt csak átvesszük, nem
   találjuk ki külön.

@@ -20,26 +20,42 @@ nincsenek eldöntve.
 
 ## Állapot
 
-Fejlesztés alatt: csak a projektváz létezik, programkód még nincs. Kiadás még nem
-volt (lásd `CHANGELOG.md`).
+Fejlesztés alatt: kész a `tools/fw_pack.py` (a firmware-tár feltöltése), maga a
+szerver még nincs. Kiadás még nem volt (lásd `CHANGELOG.md`).
 
 ## Felépítés
 
 ```
-docs/   leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
+fwserver/   a szerver és az eszközök közös kódja (a kép ellenőrzése, a kísérőfájl)
+tools/      fw_pack.py: kiadott kép elhelyezése a firmware-tárban
+tests/      egységtesztek
+docs/       leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
 ```
-
-A forráskönyvtár szerkezete a programkóddal együtt készül.
 
 ## Futtatás
 
-Még nincs mit futtatni. Python 3; a függőségek (MQTT-kliens) és a futtatás módja
-a programkóddal együtt kerül ide.
+Python 3.11 vagy újabb (`tomllib`), külső csomag nélkül; a `fw_pack` a `git`-et is
+hívja. A kötet noexec, ezért `python3 -B`-vel:
+
+```sh
+python3 -B -m unittest discover -s tests     # a projekt gyökeréből
+```
+
+A szerver függőségei (MQTT-kliens) a szerver kódjával együtt kerülnek ide.
 
 ## Használat
 
-Még nincs. Nyitott kérdés, honnan veszi a szerver a firmware-eket és hol tartja a
-bróker adatait, a kulcsokat (lásd `TODO.md`).
+**Kiadott kép a firmware-tárba** (a firmware-projekt kiadásakor, a tag tiszta
+checkoutjából; részletek: `docs/firmware_tar.md`):
+
+```sh
+python3 -B <fw_server>/tools/fw_pack.py --type rtumio --version 0.1.0 \
+    --bin build/bin/rtum_io_app.bin --out <tár>
+```
+
+A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current`).
+
+A szerver még nincs; nyitott, hol tartja a bróker adatait és a kulcsokat (`TODO.md`).
 
 ## Függőségek
 
