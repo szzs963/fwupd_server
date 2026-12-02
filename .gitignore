@@ -22,6 +22,9 @@ __pycache__/
 *.map
 /firmware/
 
+# --- a szerver adatgyökere: jelszó, firmware-képek, kulcsok, napló (D-003) ---
+/data/
+
 # --- titok: jelszó, bróker-adatok, kulcs, token ---
 .env
 .env.*

@@ -1,6 +1,7 @@
 # A firmware-tár és a kísérőfájl
 
-A szerver a firmware-képeket a firmware-tárból veszi (DECISIONS.md D-001). A
+A szerver a firmware-képeket a firmware-tárból veszi (DECISIONS.md D-001). A tár az
+adatgyökér `firmware/` könyvtára (D-003; alapértelmezésben a repó `data/firmware/`). A
 protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
 
 ## A tár szerkezete
@@ -18,10 +19,9 @@ protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
 └── rtucsl/
 ```
 
-- A tár egy NAS-megosztáson van, gitben nincs. A helye a szerver beállítása
-  (gépenként más lehet); a pontos helye még nyitott (`TODO.md`). **A tár gyökerét
-  előre létre kell hozni**: a `fw_pack` csak a típus-alkönyvtárat hozza létre,
-  elírt útvonalra nem ír.
+- A tár gitben nincs (a `.gitignore` a `/data/`-t kizárja). **A tár gyökerét előre
+  létre kell hozni**: a `fw_pack` csak a típus-alkönyvtárat hozza létre, elírt
+  útvonalra nem ír.
 - **A képek titkot is tartalmaznak** (a bróker jelszavát, rtum_io D-005), ezért a tár
   csak a jogosultaknak legyen olvasható.
 - Az első szint az eszköztípus (a topic-ág neve, `fw/<típus>/...`), a második a

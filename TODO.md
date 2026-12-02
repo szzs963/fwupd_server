@@ -13,21 +13,12 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
     fordítottjával.
   - Az RTUC_MASTER szabályai (azonosító, `len`-határ, chunk) még nincsenek meg; a szerver
     típusonként kapja a szabályokat.
-- Egy eszköztípus-ágra egyszerre csak egy szerverpéldány küldhet; ha a szerver több
-  gépen fut, ezt ki kell zárni (pl. zár, vagy kijelölt gép). (2026-12-02)
-- Az első programkód: bejelentés, darabolt küldés, kérések fogadása. (2026-12-02)
+- Az első programkód: bejelentés, darabolt küldés, kérések fogadása; az adatgyökér
+  (`--data`, `config.toml`) a D-003 szerint. (2026-12-02)
 - Ed25519-aláírás a firmware-képen; a titkos kulcs csak a kiadó gépen. (2026-12-02)
   - az eszközoldali ellenőrzés a mysc-ben kész (a kiadás várhatóan a mysc 1.22.0); az
     aláírás formátuma (128 hexa, a teljes képre, RFC 8032 pure) a 2. fázisban rögzül.
 
 ## Ötletek, eldöntendő
 
-- **A firmware-tár pontos helye** a NAS-on, és hogyan éri el az egyes gépeken futó
-  szerver (az elv: DECISIONS.md D-001). (2026-12-02)
-  - a képekben benne van a bróker jelszava (rtum_io D-005): a tár olvasását korlátozni
-    kell, ez a hely megválasztásakor szempont.
-  - a kísérőfájl és a `current` leírása: `docs/firmware_tar.md` (D-002).
-- **Hol tartja a bróker adatait és a kulcsokat**, úgy, hogy gitbe ne kerüljenek, és
-  gépenként beállíthatók legyenek (helyi konfigurációs fájl a repón kívül, környezeti
-  változó, …). (2026-12-02)
 - A verziószám forrása és kezelése Python-projektben (`claude/sw/verzio_sw.md`). (2026-12-02)

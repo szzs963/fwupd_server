@@ -30,7 +30,22 @@ fwserver/   a szerver és az eszközök közös kódja (a kép ellenőrzése, a 
 tools/      fw_pack.py: kiadott kép elhelyezése a firmware-tárban
 tests/      egységtesztek
 docs/       leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
+data/       a szerver adatgyökere; NINCS gitben (lásd lent)
 ```
+
+**Az adatgyökér** (DECISIONS.md D-003) a szerver minden adatát tartalmazza, rögzített
+szerkezettel; alapértelmezésben a repó `data/` könyvtára, máshol a `--data` kapcsolóval:
+
+```
+<adatgyökér>/
+├── config.toml   # bróker (cím, port, felhasználó, jelszó), küldési beállítások
+├── firmware/     # a firmware-tár (docs/firmware_tar.md)
+├── keys/         # 2. fázis: Ed25519
+└── log/          # a frissítések naplója
+```
+
+A `data/` titkot tartalmaz (a bróker jelszavát, a képekben is): gitbe nem kerülhet, és a
+tartalmát nem írjuk ki.
 
 ## Futtatás
 
@@ -50,12 +65,13 @@ checkoutjából; részletek: `docs/firmware_tar.md`):
 
 ```sh
 python3 -B <fw_server>/tools/fw_pack.py --type rtumio --version 0.1.0 \
-    --bin build/bin/rtum_io_app.bin --out <tár>
+    --bin build/bin/rtum_io_app.bin --out <fw_server>/data/firmware
 ```
 
 A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current`).
 
-A szerver még nincs; nyitott, hol tartja a bróker adatait és a kulcsokat (`TODO.md`).
+A szerver még nincs. A többszörös futás ellen nem védekezik: egy eszköztípusra
+egyszerre csak egy szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).
 
 ## Függőségek
 

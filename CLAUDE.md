@@ -16,6 +16,7 @@
 - **Titok soha nem kerül gitbe:** a bróker belépési adatai, a jelszavak, az
   Ed25519 titkos kulcs (az csak a kiadó gépen él). A tartalmukat ne írd ki
   (konzolra, jegyzetbe, üzenetbe). Firmware-bináris sem kerül gitbe.
-- **A szerver több gépen fog futni:** gépfüggő útvonal, beállítás nem kerülhet a
-  kódba vagy a gitbe (a megoldás még nyitott, `TODO.md`).
+- **Minden gépfüggő adat az adatgyökérben** (`data/`, D-003): útvonal, bróker-adat,
+  jelszó nem kerülhet a kódba vagy a gitbe. A `data/` tartalmát (`config.toml`,
+  képek) ne írd ki.
 - A kötet noexec: szkriptek `python3 -B` formában futnak.

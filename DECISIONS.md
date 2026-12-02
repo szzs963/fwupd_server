@@ -6,7 +6,7 @@ A bejegyzések csak bővülnek; egy döntés megváltozásakor új bejegyzés k�
 <!--
 ## D-001: <a döntés tárgya> (ÉÉÉÉ-HH-NN)
 
-**Állapot:** elfogadva
+**Állapot:** elfogadva; a tár helye (NAS-megosztás) leváltva: D-003
 
 **Helyzet:**
 
@@ -69,4 +69,39 @@ kiadása hívja meg a tag után (a projekt `docs/kiadas.md`-jében).
 **Következmények:** Kiadás után a `current` átírása külön, tudatos lépés. A
 firmware-projektek kiadása a fw_server repótól függ (a `fw_pack` elérése). Hiányzó
 vagy hibás `current` esetén a szerver az adott típusra nem jelent be semmit.
+
+## D-003: Egy adatgyökér a repó `data/` könyvtárában; a többszörös futás emberi feladat (2026-12-02)
+
+**Állapot:** elfogadva
+
+**Helyzet:** A szervert először a fejlesztő gépén futtatjuk. Később, amikor az
+eszközök a végleges helyükre kerülnek, egy másik gépen fut, egy teljesen izolált
+hálózatban. A kihelyezés előtt, internet-elérés mellett mindent feltelepítenek rá.
+Nyitott volt, hol legyen a firmware-tár, a bróker adatai és a kulcsok, és hogyan
+legyen kizárva, hogy két szerverpéldány ugyanarra a típus-ágra küldjön.
+
+**Döntés:**
+- A szerver minden adata egy **adatgyökérben** van, rögzített belső szerkezettel:
+  `config.toml` (bróker, küldési beállítások), `firmware/` (a firmware-tár, D-001,
+  D-002), `keys/` (2. fázis), `log/`. A szerver a `--data` kapcsolóval kapja meg.
+- Az alapérték a repó `data/` könyvtára, amelyet a `.gitignore` egészében kizár. A
+  végleges gépen ugyanez a szerkezet bárhol lehet.
+- A többszörös futás ellen a szerver nem védekezik: hogy egy típus-ágra egyszerre
+  csak egy példány küldjön, az üzemeltetés feladata.
+
+**Indoklás és elvetett lehetőségek:**
+- *NAS-megosztás a firmware-tárnak (D-001):* a végleges gép izolált hálózatban van,
+  a NAS-t nem éri el; a fejlesztési szakaszban pedig a szerver egy gépen fut.
+- *A titok a repón kívül (`$HOME`, környezeti változó):* ugyanaz a szerkezet több
+  helyen lenne szétszórva, és nem költöztethető egyben. A `data/` git nélkül, a
+  kötet mentésével együtt ugyanúgy kezeli a titkot, mint a rtum_io `mqtt_secret.h`-ja.
+- *Zár vagy kijelölt gép a többszörös futás ellen:* izolált hálózatban, egy-két
+  szerverrel a szervezési szabály elég; a zár bonyolítana, és hamis biztonságot adna.
+
+**Következmények:**
+- A `data/` a kötet NAS-mentésével együtt a bróker jelszavát és a firmware-képeket
+  is menti (a képekben is benne van a jelszó, rtum_io D-005).
+- A szerver függőségei a kihelyezés előtt, internet-elérés mellett települnek; az
+  izolált hálózatban már nem kell letölteni semmit.
+- A `config.toml` pontos mezői a szerver kódjával együtt készülnek.
 
