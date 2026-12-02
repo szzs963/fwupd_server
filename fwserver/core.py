@@ -1,0 +1,259 @@
+"""The server logic, without MQTT I/O (testable with a fake publisher and clock).
+
+The behaviour follows ../szzs_sw_rtum_io/docs/fw_mqtt.md, "A szerver menete":
+- per device type one current image (<type>/current), announced on 'info'
+  every info_interval seconds;
+- a 'req' for the current image adds its missing chunks to a pending set;
+  the set is sent round robin by offset, one chunk every chunk_interval;
+- 'status' messages are logged; stuck downloads and reboots without a
+  following 'run' are reported.
+Several server instances on one type branch are not guarded against (D-003).
+"""
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from . import protocol
+from .config import ServerConfig
+from .protocol import ProtocolError
+from .sidecar import DEVICE_TYPES
+from .store import Image, StoreError, current_version, load_image
+
+log = logging.getLogger("fwserver")
+
+# publish(topic, payload, qos) -> True if handed to the broker connection
+Publish = Callable[[str, bytes, int], bool]
+
+
+@dataclass
+class TypeState:
+  dev_type: str
+  image: Image | None = None
+  problem: str | None = None      # last store problem, logged once
+  pending: set = field(default_factory=set)
+  cursor: int = 0
+  next_info: float = 0.0
+  next_send: float = 0.0
+  last_req: float | None = None
+  serving: bool = False
+
+
+@dataclass
+class Device:
+  state: str = ""
+  md5: str = ""
+  run_md5: str = ""
+  got: int = -1
+  last_progress: float = 0.0
+  stuck_warned: bool = False
+  reboot_md5: str = ""
+  reboot_at: float | None = None
+
+
+class ServerCore:
+  def __init__(self, cfg: ServerConfig, store: Path, publish: Publish,
+               dev_types=tuple(DEVICE_TYPES)):
+    self.cfg = cfg
+    self.store = store
+    self.publish = publish
+    self.types = {t: TypeState(t) for t in dev_types}
+    self.devices = {}  # (type, client id) -> Device
+
+  # --- topics ----------------------------------------------------------
+
+  def subscriptions(self) -> list:
+    """(topic, qos) pairs the MQTT layer has to subscribe to."""
+    p = self.cfg.topic_prefix
+    subs = []
+    for t in self.types:
+      subs.append((protocol.topic(p, t, "req"), 1))
+      subs.append((protocol.status_topic(p, t), 0))
+    return subs
+
+  # --- images ----------------------------------------------------------
+
+  def _set_problem(self, ts: TypeState, text: str | None, level=logging.WARNING) -> None:
+    if text != ts.problem:
+      if text:
+        log.log(level, "%s: nincs bejelentheto kep: %s", ts.dev_type, text)
+      ts.problem = text
+
+  def _drop_image(self, ts: TypeState) -> None:
+    if ts.image is not None:
+      log.warning("%s: a bejelentes leall (volt: %s md5=%s)", ts.dev_type,
+                  ts.image.version, ts.image.md5)
+    ts.image = None
+    ts.pending.clear()
+    ts.serving = False
+
+  def refresh(self, ts: TypeState) -> None:
+    """Follow <type>/current; called before every announcement."""
+    try:
+      version = current_version(self.store, ts.dev_type)
+    except StoreError as e:
+      self._drop_image(ts)
+      self._set_problem(ts, str(e))
+      return
+    if version is None:
+      self._drop_image(ts)
+      # a type without a release is normal, not a fault
+      self._set_problem(ts, f"nincs {self.store / ts.dev_type / 'current'}", logging.INFO)
+      return
+    if ts.image is not None and ts.image.version == version:
+      return
+    try:
+      image = load_image(self.store, ts.dev_type, version)
+    except (StoreError, OSError) as e:
+      self._drop_image(ts)
+      self._set_problem(ts, str(e))
+      return
+    self._drop_image(ts)
+    ts.image = image
+    ts.cursor = 0
+    self._set_problem(ts, None)
+    log.info("%s: aktualis kep: v=%s md5=%s len=%d", ts.dev_type, image.version,
+             image.md5, len(image.data))
+
+  # --- incoming ----------------------------------------------------------
+
+  def on_message(self, topic_name: str, payload: bytes, now: float) -> None:
+    parts = topic_name.split("/")
+    if len(parts) < 3 or parts[0] != self.cfg.topic_prefix or parts[1] not in self.types:
+      log.debug("ismeretlen topic: %s", topic_name)
+      return
+    ts = self.types[parts[1]]
+    try:
+      if len(parts) == 3 and parts[2] == "req":
+        self._on_req(ts, protocol.parse_req(payload), now)
+      elif len(parts) == 4 and parts[3] == "status":
+        self._on_status(ts, protocol.parse_status(topic_name, payload), now)
+      else:
+        log.debug("nem kezelt topic: %s", topic_name)
+    except ProtocolError as e:
+      log.warning("%s: hibas uzenet (%s): %s", topic_name, e, payload[:120])
+
+  def _on_req(self, ts: TypeState, req: protocol.Request, now: float) -> None:
+    img = ts.image
+    if img is None:
+      log.info("%s: req %s-tol, de nincs bejelentett kep", ts.dev_type, req.client_id)
+      return
+    if req.md5 != img.md5:
+      log.info("%s: req %s-tol mas kepre (md5=%s), eldobva", ts.dev_type,
+               req.client_id, req.md5)
+      return
+    if req.chunk != self.cfg.chunk:
+      log.warning("%s: req %s-tol chunk=%d, a szervere %d, eldobva", ts.dev_type,
+                  req.client_id, req.chunk, self.cfg.chunk)
+      return
+    count = protocol.n_chunks(len(img.data), self.cfg.chunk)
+    if len(req.missing) != (count + 7) // 8:
+      log.warning("%s: req %s-tol: a bitterkep %d bajt, %d kellene, eldobva",
+                  ts.dev_type, req.client_id, len(req.missing), (count + 7) // 8)
+      return
+    missing = req.missing_indexes(count)
+    ts.pending.update(missing)
+    ts.last_req = now
+    log.debug("%s: req %s: %d darab hianyzik", ts.dev_type, req.client_id, len(missing))
+    if not ts.serving and ts.pending:
+      ts.serving = True
+      ts.next_send = now
+      log.info("%s: kuldes indul (%s keri, %d darab)", ts.dev_type, req.client_id,
+               len(missing))
+
+  def _on_status(self, ts: TypeState, st: protocol.Status, now: float) -> None:
+    dev = self.devices.setdefault((ts.dev_type, st.client_id), Device())
+    md5 = st.fields.get("md5", "")
+    name = f"{ts.dev_type}/{st.client_id}"
+    changed = st.state != dev.state or md5 != dev.md5
+    if changed:
+      dev.last_progress = now
+      dev.stuck_warned = False
+    if st.state == "run":
+      if dev.reboot_md5:
+        if md5 == dev.reboot_md5:
+          log.info("%s: FRISSITVE %s -> %s (v=%s)", name, dev.run_md5 or "?", md5,
+                   st.fields.get("v", "?"))
+        else:
+          log.error("%s: ujraindulas utan mas md5-tel fut: %s (vart: %s)", name, md5,
+                    dev.reboot_md5)
+        dev.reboot_md5, dev.reboot_at = "", None
+      elif changed:
+        log.info("%s: fut v=%s md5=%s", name, st.fields.get("v", "?"), md5)
+      dev.run_md5 = md5
+    elif st.state == "dl":
+      got = st.fields.get("got", "")
+      got = int(got) if got.isdigit() else -1
+      if got != dev.got:
+        dev.got = got
+        dev.last_progress = now
+        dev.stuck_warned = False
+      log.debug("%s: dl md5=%s got=%s len=%s miss=%s", name, md5, st.fields.get("got"),
+                st.fields.get("len"), st.fields.get("miss"))
+      if changed:
+        log.info("%s: letoltes md5=%s", name, md5)
+    elif st.state == "reboot":
+      dev.reboot_md5, dev.reboot_at = md5, now
+      log.info("%s: ujraindul az uj keppel (md5=%s)", name, md5)
+    elif st.state == "bad":
+      log.warning("%s: hibas kep md5=%s why=%s", name, md5, st.fields.get("why", "?"))
+    elif changed:
+      log.info("%s: %s md5=%s", name, st.state, md5)
+    dev.state, dev.md5 = st.state, md5
+
+  # --- time driven -----------------------------------------------------
+
+  def tick(self, now: float) -> None:
+    for ts in self.types.values():
+      if now >= ts.next_info:
+        self.refresh(ts)
+        if ts.image is not None:
+          img = ts.image
+          self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
+                       protocol.info_payload(img.version, img.md5, len(img.data),
+                                             self.cfg.chunk), 0)
+        ts.next_info = now + self.cfg.info_interval
+      self._send(ts, now)
+      if (ts.serving and not ts.pending and ts.last_req is not None
+          and now - ts.last_req >= self.cfg.idle_timeout):
+        ts.serving = False
+        log.info("%s: kuldes vege (%.0f s ota nincs req)", ts.dev_type, now - ts.last_req)
+    self._supervise(now)
+
+  def _send(self, ts: TypeState, now: float) -> None:
+    if not ts.pending or ts.image is None or now < ts.next_send:
+      return
+    later = [i for i in ts.pending if i >= ts.cursor]
+    idx = min(later) if later else min(ts.pending)
+    chunk = self.cfg.chunk
+    offset = idx * chunk
+    payload = protocol.data_payload(ts.image.md5, offset,
+                                    ts.image.data[offset:offset + chunk])
+    if self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data"), payload, 0):
+      ts.pending.discard(idx)
+      ts.cursor = idx + 1
+    # no catching up after a pause: the pace protects the devices' buffers
+    ts.next_send = max(ts.next_send + self.cfg.chunk_interval, now)
+    if ts.next_send <= now:
+      ts.next_send = now + self.cfg.chunk_interval
+
+  def _supervise(self, now: float) -> None:
+    for (dev_type, client_id), dev in self.devices.items():
+      name = f"{dev_type}/{client_id}"
+      if (dev.state in ("erase", "dl", "verify") and not dev.stuck_warned
+          and now - dev.last_progress >= self.cfg.stuck_timeout):
+        dev.stuck_warned = True
+        log.warning("%s: beragadt: %.0f s ota nincs elorehaladas (%s, got=%d)", name,
+                    now - dev.last_progress, dev.state, dev.got)
+      if dev.reboot_at is not None and now - dev.reboot_at >= self.cfg.reboot_timeout:
+        log.error("%s: %.0f s-mal az ujraindulas utan sem jelentkezett (md5=%s); "
+                  "lehet, hogy csak SWD-vel javithato", name, now - dev.reboot_at,
+                  dev.reboot_md5)
+        dev.reboot_at = None
+
+  def next_deadline(self) -> float:
+    """The earliest time tick() has something to do."""
+    times = [ts.next_info for ts in self.types.values()]
+    times += [ts.next_send for ts in self.types.values() if ts.pending]
+    return min(times)

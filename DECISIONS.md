@@ -105,3 +105,25 @@ legyen kizárva, hogy két szerverpéldány ugyanarra a típus-ágra küldjön.
   izolált hálózatban már nem kell letölteni semmit.
 - A `config.toml` pontos mezői a szerver kódjával együtt készülnek.
 
+## D-004: MQTT-kliens: paho-mqtt, virtuális környezetben a `$HOME` alatt (2026-12-02)
+
+**Állapot:** elfogadva
+
+**Helyzet:** A szervernek MQTT-kliens kell (QoS 1-es feliratkozás, újrakapcsolódás,
+esetleg TLS). A gépen nem volt telepítve semmilyen MQTT-csomag; a kötet noexec.
+
+**Döntés:** paho-mqtt 2.x (`requirements.txt`), egy `$HOME` alatti virtuális
+környezetbe telepítve (`~/.venvs/szzs_sw_fw_server`). A szerver logikája
+(`fwserver/core.py`) nem függ tőle; csak az indító modul (`__main__.py`) importálja.
+
+**Indoklás és elvetett lehetőségek:**
+- *Saját, minimális MQTT 3.1.1 kliens a szabványos könyvtárral:* nem kellene telepíteni,
+  de az újrakapcsolódást, a QoS-t és a TLS-t nekünk kellene karbantartani.
+- A telepítés nem akadály: a végleges gépre a kihelyezés előtt, internet mellett
+  kerül fel minden (D-003).
+- A venv a köteten nem működne (noexec), ezért van a `$HOME` alatt
+  (`my_python_style.md` 2.).
+
+**Következmények:** Gépenként egyszer létre kell hozni a környezetet (`README.md`).
+A paho 3.x-re váltás külön döntés (a `requirements.txt` felső határa).
+

@@ -13,8 +13,9 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
     fordítottjával.
   - Az RTUC_MASTER szabályai (azonosító, `len`-határ, chunk) még nincsenek meg; a szerver
     típusonként kapja a szabályokat.
-- Az első programkód: bejelentés, darabolt küldés, kérések fogadása; az adatgyökér
-  (`--data`, `config.toml`) a D-003 szerint. (2026-12-02)
+- A szerver kipróbálása a valódi brókeren, majd a padon a rtum_io-val (fw_mqtt.md
+  „Fázisok” 1.: frissítés, megszakítás és folytatás, két eszköz, rossz kép). (2026-12-02)
+  - a padpróbát az eszközoldallal közösen szervezzük, ha az eszközoldali kód is kész.
 - Ed25519-aláírás a firmware-képen; a titkos kulcs csak a kiadó gépen. (2026-12-02)
   - az eszközoldali ellenőrzés a mysc-ben kész (a kiadás várhatóan a mysc 1.22.0); az
     aláírás formátuma (128 hexa, a teljes képre, RFC 8032 pure) a 2. fázisban rögzül.

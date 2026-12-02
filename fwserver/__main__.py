@@ -1,0 +1,137 @@
+"""fw_server: firmware distribution over MQTT.
+
+Run from the project root with the venv's Python (README.md):
+
+    ~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver [--data DIR]
+"""
+
+import argparse
+import logging
+import logging.handlers
+import queue
+import signal
+import sys
+import time
+from pathlib import Path
+
+from .config import ConfigError, load
+from .core import ServerCore
+
+DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
+log = logging.getLogger("fwserver")
+
+
+def parse_args(argv):
+  p = argparse.ArgumentParser(prog="fwserver",
+                              description="Firmware-szerver MQTT-n at (README.md).")
+  p.add_argument("--data", type=Path, default=DEFAULT_DATA,
+                 help=f"az adatgyoker (alapertek: {DEFAULT_DATA})")
+  p.add_argument("--debug", action="store_true", help="reszletes naplo")
+  return p.parse_args(argv)
+
+
+def setup_logging(data: Path, debug: bool) -> None:
+  fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s")
+  root = logging.getLogger()
+  root.setLevel(logging.DEBUG if debug else logging.INFO)
+  console = logging.StreamHandler()
+  console.setFormatter(fmt)
+  root.addHandler(console)
+  (data / "log").mkdir(exist_ok=True)
+  logfile = logging.handlers.RotatingFileHandler(
+    data / "log" / "fw_server.log", maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+  logfile.setFormatter(fmt)
+  root.addHandler(logfile)
+  logging.getLogger("paho").setLevel(logging.WARNING)
+
+
+def make_client(cfg, inbox: queue.Queue, subscriptions: list):
+  import paho.mqtt.client as mqtt  # external dependency, README.md
+
+  client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg.client_id,
+                       protocol=mqtt.MQTTv311)
+  if cfg.username:
+    client.username_pw_set(cfg.username, cfg.password)
+  if cfg.tls:
+    client.tls_set(ca_certs=cfg.ca_file or None)
+  client.reconnect_delay_set(1, 60)
+
+  def on_connect(client, userdata, flags, reason_code, properties):
+    if reason_code.is_failure:
+      log.error("a broker elutasitotta a kapcsolodast: %s", reason_code)
+      return
+    log.info("kapcsolodva: %s:%d", cfg.host, cfg.port)
+    client.subscribe(subscriptions)
+
+  def on_disconnect(client, userdata, flags, reason_code, properties):
+    log.warning("a kapcsolat megszakadt (%s); ujrakapcsolodas", reason_code)
+
+  def on_connect_fail(client, userdata):
+    log.warning("nem sikerult kapcsolodni: %s:%d; ujraprobalas", cfg.host, cfg.port)
+
+  def on_message(client, userdata, msg):
+    inbox.put((msg.topic, msg.payload))
+
+  client.on_connect = on_connect
+  client.on_disconnect = on_disconnect
+  client.on_connect_fail = on_connect_fail
+  client.on_message = on_message
+  return client
+
+
+def run(args) -> int:
+  data = args.data.resolve()
+  if not data.is_dir():
+    print(f"fwserver: hiba: nincs adatgyoker: {data}", file=sys.stderr)
+    return 1
+  try:
+    cfg = load(data / "config.toml")
+  except ConfigError as e:
+    print(f"fwserver: hiba: {e}", file=sys.stderr)
+    return 1
+  setup_logging(data, args.debug)
+
+  inbox = queue.Queue()
+  holder = {}
+
+  def publish(topic: str, payload: bytes, qos: int) -> bool:
+    client = holder["client"]
+    if not client.is_connected():
+      return False
+    return client.publish(topic, payload, qos=qos, retain=False).rc == 0
+
+  core = ServerCore(cfg.server, data / "firmware", publish)
+  client = make_client(cfg.broker, inbox, core.subscriptions())
+  holder["client"] = client
+
+  stop = []
+  signal.signal(signal.SIGINT, lambda *_: stop.append(1))
+  signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+
+  log.info("fw_server indul; adatgyoker: %s, broker: %s:%d", data, cfg.broker.host,
+           cfg.broker.port)
+  client.connect_async(cfg.broker.host, cfg.broker.port, keepalive=cfg.broker.keepalive)
+  client.loop_start()
+  try:
+    while not stop:
+      now = time.monotonic()
+      core.tick(now)
+      timeout = min(max(core.next_deadline() - time.monotonic(), 0.0), 1.0)
+      try:
+        topic, payload = inbox.get(timeout=timeout)
+      except queue.Empty:
+        continue
+      core.on_message(topic, payload, time.monotonic())
+  finally:
+    log.info("fw_server leall")
+    client.disconnect()
+    client.loop_stop()
+  return 0
+
+
+def main(argv=None) -> int:
+  return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+  sys.exit(main())

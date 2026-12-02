@@ -1,0 +1,88 @@
+# A szerver
+
+A szerver az MQTT-brókeren át juttatja ki a firmware-tárban kijelölt képeket. A
+protokoll gazdája az eszközoldal: `../szzs_sw_rtum_io/docs/fw_mqtt.md` (a topicok, az
+üzenetek, az eszköz állapotgépe); ez a leírás csak a szerver működését és
+beállításait írja le.
+
+## Indítás
+
+A projekt gyökeréből, a virtuális környezet Pythonjával (telepítés: `README.md`):
+
+```sh
+~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver            # adatgyökér: ./data
+~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver --data DIR --debug
+```
+
+Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vagy a
+`config.toml` hiányzik vagy hibás.
+
+## Működés
+
+Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
+
+- **Bejelentés:** `info_interval`-onként (60 s) újraolvassa a `<típus>/current`-et, és
+  ha van érvényes kép, elküldi az `info`-t (QoS 0, retain nélkül). A `current`
+  változását így legfeljebb egy perc alatt követi. Ha a `current` hiányzik, a típusra
+  nem jelent be semmit; ha hibás, vagy a kép nem tölthető be, szintén nem, és ezt
+  figyelmeztetésként naplózza. Új kép betöltésekor a régi képre gyűjtött kérések
+  elvesznek.
+- **Betöltés:** a kísérőfájlt és a képet a `fw_pack`-kal azonos kód ellenőrzi
+  (tábla, MD5, hossz); a kiküldött bájtokat a szerver maga is újraellenőrzi.
+- **Kérés (`req`, QoS 1):** csak az aktuális kép MD5-jére, a beállított `chunk`-kal és
+  pontos hosszúságú bittérképpel fogadja el; különben eldobja és naplózza. Az
+  elfogadott kérés hiányzó darabjai a típus „küldendő” halmazába kerülnek; több eszköz
+  kérései ugyanoda.
+- **Küldés (`data`, QoS 0):** a halmazból offset szerint körbe-körbe, `chunk_interval`-
+  onként egy darab (alapérték: 512 B / 150 ms). A darab fejléce 26 bájt: a kép MD5-je
+  (16 B, az `info` hexájának bájtjai), offset (LE), hossz (LE), CRC-32/MPEG-2 (LE) a
+  fejléc 0–21. bájtjára és az adatra (`fwserver/crc.py`). Ha nincs kapcsolat, nem
+  küld, és a darab a halmazban marad. Lemaradás után nem pótol gyorsabb ütemben.
+- **A küldés vége:** ha a halmaz kiürült, és `idle_timeout`-ig (30 s) nem jött kérés.
+- **Állapot (`status`):** naplózza az eszközök állapotváltásait. Külön jelzi:
+  - `FRISSITVE <régi md5> -> <új md5>`: a `reboot` után az új MD5-tel jött `run`;
+  - hibát, ha a `reboot` után más MD5-tel jelentkezik, vagy `reboot_timeout`-ig
+    (120 s) nem jelentkezik (az eszköz lehet, hogy csak SWD-vel javítható);
+  - figyelmeztetést, ha `erase` / `dl` / `verify` állapotban `stuck_timeout`-ig
+    (120 s) nincs előrehaladás;
+  - a `bad` jelentést az okával.
+
+A többszörös futás ellen a szerver nem védekezik (DECISIONS.md D-003).
+
+## Beállítások: `<adatgyökér>/config.toml`
+
+Minta: `config.example.toml`. **A fájl a bróker jelszavát tartalmazza**: gitben nincs,
+a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
+
+| Kulcs | Alapérték | Jelentés |
+|---|---|---|
+| `[broker] host` | kötelező | a bróker címe |
+| `port` | 1883 | |
+| `username`, `password` | üres | üres felhasználónévvel nincs hitelesítés |
+| `client_id` | `fw_server` | |
+| `keepalive` | 60 | s |
+| `tls`, `ca_file` | `false`, üres | TLS; üres `ca_file`-lal a rendszer tanúsítványai |
+| `[server] topic_prefix` | `fw` | a topicok eleje: `<prefix>/<típus>/...` |
+| `info_interval` | 60.0 | s, a bejelentés periódusa |
+| `chunk` | 512 | darabméret: 256, 512 vagy 1024 |
+| `chunk_interval` | 0.15 | s két darab között, eszköztípusonként |
+| `idle_timeout` | 30.0 | s kérés nélkül a halmaz kiürülése után |
+| `stuck_timeout` | 120.0 | s előrehaladás nélkül: figyelmeztetés |
+| `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
+
+## Napló
+
+A konzolra és a `<adatgyökér>/log/fw_server.log`-ba (1 MB, 5 régi példány). A
+`--debug` minden kérést és `dl` jelentést is naplóz.
+
+## Felépítés
+
+| Modul | Feladat |
+|---|---|
+| `fwserver/__main__.py` | indítás, MQTT (paho-mqtt), napló |
+| `fwserver/core.py` | a szerver logikája MQTT nélkül (tesztelhető) |
+| `fwserver/protocol.py` | az üzenetek felépítése és feldolgozása |
+| `fwserver/crc.py` | CRC-32/MPEG-2 |
+| `fwserver/config.py` | a `config.toml` beolvasása és ellenőrzése |
+| `fwserver/store.py` | a firmware-tár: `current`, a kép betöltése |
+| `fwserver/image.py`, `sidecar.py` | a kép és a kísérőfájl ellenőrzése (a `fw_pack`-kal közös) |

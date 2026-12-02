@@ -20,13 +20,14 @@ nincsenek eldöntve.
 
 ## Állapot
 
-Fejlesztés alatt: kész a `tools/fw_pack.py` (a firmware-tár feltöltése), maga a
-szerver még nincs. Kiadás még nem volt (lásd `CHANGELOG.md`).
+Fejlesztés alatt: kész a szerver 1. fázisa (letöltés MD5-tel és darabonkénti CRC-vel,
+aláírás nélkül) és a `tools/fw_pack.py`; valódi brókeren és eszközön még nincs
+kipróbálva. Kiadás még nem volt (lásd `CHANGELOG.md`).
 
 ## Felépítés
 
 ```
-fwserver/   a szerver és az eszközök közös kódja (a kép ellenőrzése, a kísérőfájl)
+fwserver/   a szerver (python -m fwserver); a tools/ is ezt használja
 tools/      fw_pack.py: kiadott kép elhelyezése a firmware-tárban
 tests/      egységtesztek
 docs/       leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
@@ -49,14 +50,22 @@ tartalmát nem írjuk ki.
 
 ## Futtatás
 
-Python 3.11 vagy újabb (`tomllib`), külső csomag nélkül; a `fw_pack` a `git`-et is
-hívja. A kötet noexec, ezért `python3 -B`-vel:
+Python 3.11 vagy újabb (`tomllib`). A `fw_pack` és a tesztek csak a szabványos
+könyvtárat használják (a `fw_pack` a `git`-et is hívja); a szervernek a paho-mqtt kell
+(`requirements.txt`, DECISIONS.md D-004). A kötet noexec, ezért a virtuális környezet a
+`$HOME` alatt van; gépenként egyszer (a végleges gépen a kihelyezés előtt, internet
+mellett):
 
 ```sh
-python3 -B -m unittest discover -s tests     # a projekt gyökeréből
+python3 -m venv ~/.venvs/szzs_sw_fw_server
+~/.venvs/szzs_sw_fw_server/bin/pip install -r requirements.txt
 ```
 
-A szerver függőségei (MQTT-kliens) a szerver kódjával együtt kerülnek ide.
+Tesztek, a projekt gyökeréből:
+
+```sh
+python3 -B -m unittest discover -s tests
+```
 
 ## Használat
 
@@ -70,11 +79,19 @@ python3 -B <fw_server>/tools/fw_pack.py --type rtumio --version 0.1.0 \
 
 A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current`).
 
-A szerver még nincs. A többszörös futás ellen nem védekezik: egy eszköztípusra
-egyszerre csak egy szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).
+**A szerver** (részletek, beállítások: `docs/server.md`): az adatgyökérben kell egy
+`config.toml` (minta: `config.example.toml`), majd a projekt gyökeréből:
+
+```sh
+~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver [--data <adatgyökér>] [--debug]
+```
+
+A többszörös futás ellen nem védekezik: egy eszköztípusra egyszerre csak egy
+szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).
 
 ## Függőségek
 
+- paho-mqtt 2.x (`requirements.txt`; a 2.2.0-val kipróbálva).
 - Az eszközök firmware-projektjei (a firmware-képek forrásai és a protokoll
   eszközoldala): `../szzs_sw_rtum_io`, `../szzs_sw_rtum_switch`,
   `../szzs_sw_rtuc_slave`; RTUC_MASTER: még nincs megnevezve.
@@ -84,4 +101,6 @@ egyszerre csak egy szerverpéldány futhat, erről az üzemeltetés gondoskodik 
 - `CHANGELOG.md` — változások verziónként
 - `TODO.md` — teendők, ismert hibák, eldöntendő kérdések
 - `DECISIONS.md` — tervezési döntések
-- `docs/` — leírások; `docs/notes/` — fejlesztési napló
+- `docs/server.md` — a szerver működése, beállításai
+- `docs/firmware_tar.md` — a firmware-tár, a kísérőfájl, a `fw_pack`
+- `docs/notes/` — fejlesztési napló
