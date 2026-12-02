@@ -43,3 +43,30 @@ gitben nincs.
 **Következmények:** A tár pontos helye, a kísérőfájl mezői és a „legújabb” verzió
 kiválasztása még nyitott (`TODO.md`). Betöltéskor a szerver a kísérőfájl MD5-jét és
 hosszát a képből számolt értékkel ellenőrzi.
+
+## D-002: A bejelentett verzió kézzel; a tárat a közös fw_pack tölti (2026-12-02)
+
+**Állapot:** elfogadva
+
+**Helyzet:** A firmware-tárban (D-001) egy típusnak több kiadott verziója is lehet;
+el kell dönteni, melyiket jelentse be a szerver.
+
+**Döntés:** Kézi kijelölés: a típus könyvtárában a `current` fájl egyetlen sora a
+bejelentendő verzió (`docs/firmware_tar.md`). A kísérőfájlt és a verziókönyvtárat
+egy közös eszköz, a fw_server repó `tools/fw_pack.py`-ja készíti; a firmware-projekt
+kiadása hívja meg a tag után (a projekt `docs/kiadas.md`-jében).
+
+**Indoklás és elvetett lehetőségek:**
+- *A legnagyobb verziószám automatikusan:* egy kiadás a tárba kerülésével azonnal
+  terepre menne, és visszalépni csak egy régi kép új verziószámmal való újrakiadásával
+  lehetne. A kézi kijelöléssel a kiadás és a terjesztés külön lépés, a visszalépés egy
+  sor átírása.
+- *Minden firmware-projekt saját szkripttel készíti a kísérőfájlt:* az eszközoldali MD5
+  számítása (a tábla keresése, nullázott mező, fordított bájtsorrend) négy másolatban
+  eltérhetne. A `fw_pack` ugyanazt a kódot használja, mint a szerver ellenőrzése, és a
+  2. fázisban az aláírás is ide kerül (az eszközoldal javaslata).
+
+**Következmények:** Kiadás után a `current` átírása külön, tudatos lépés. A
+firmware-projektek kiadása a fw_server repótól függ (a `fw_pack` elérése). Hiányzó
+vagy hibás `current` esetén a szerver az adott típusra nem jelent be semmit.
+

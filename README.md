@@ -26,7 +26,7 @@ volt (lásd `CHANGELOG.md`).
 ## Felépítés
 
 ```
-docs/   leírások, fejlesztési napló (docs/notes/)
+docs/   leírások (firmware_tar.md: a firmware-tár), fejlesztési napló (docs/notes/)
 ```
 
 A forráskönyvtár szerkezete a programkóddal együtt készül.
