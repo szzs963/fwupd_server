@@ -198,6 +198,17 @@ class CoreTest(unittest.TestCase):
     self.core.tick(60.0)
     self.assertEqual(len(self.net.take("info")), 1)
 
+  def test_info_retried_until_connected(self):
+    self.net.up = False
+    self.core.tick(0.0)
+    self.net.up = True
+    self.core.tick(0.5)
+    self.assertEqual(self.net.take("info"), [])
+    self.core.tick(1.0)
+    self.assertEqual(len(self.net.take("info")), 1)
+    self.core.tick(2.0)
+    self.assertEqual(self.net.take("info"), [])
+
   def test_full_download(self):
     self.core.tick(0.0)
     n = protocol.n_chunks(len(self.data), 512)

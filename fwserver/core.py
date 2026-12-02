@@ -23,6 +23,8 @@ from .store import Image, StoreError, current_version, load_image
 
 log = logging.getLogger("fwserver")
 
+INFO_RETRY = 1.0  # s, retry of an announcement that could not be sent
+
 # publish(topic, payload, qos) -> True if handed to the broker connection
 Publish = Callable[[str, bytes, int], bool]
 
@@ -208,12 +210,14 @@ class ServerCore:
     for ts in self.types.values():
       if now >= ts.next_info:
         self.refresh(ts)
+        ts.next_info = now + self.cfg.info_interval
         if ts.image is not None:
           img = ts.image
-          self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
-                       protocol.info_payload(img.version, img.md5, len(img.data),
-                                             self.cfg.chunk), 0)
-        ts.next_info = now + self.cfg.info_interval
+          if not self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
+                              protocol.info_payload(img.version, img.md5, len(img.data),
+                                                    self.cfg.chunk), 0):
+            # not connected (e.g. at start): do not wait a whole period
+            ts.next_info = now + INFO_RETRY
       self._send(ts, now)
       if (ts.serving and not ts.pending and ts.last_req is not None
           and now - ts.last_req >= self.cfg.idle_timeout):
