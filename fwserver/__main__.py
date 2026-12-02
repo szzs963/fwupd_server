@@ -45,7 +45,7 @@ def setup_logging(data: Path, debug: bool) -> None:
   logging.getLogger("paho").setLevel(logging.WARNING)
 
 
-def make_client(cfg, inbox: queue.Queue, subscriptions: list):
+def make_client(cfg, inbox: queue.Queue, subscriptions: list, stopping: list):
   import paho.mqtt.client as mqtt  # external dependency, README.md
 
   client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg.client_id,
@@ -64,7 +64,17 @@ def make_client(cfg, inbox: queue.Queue, subscriptions: list):
     client.subscribe(subscriptions)
 
   def on_disconnect(client, userdata, flags, reason_code, properties):
-    log.warning("a kapcsolat megszakadt (%s); ujrakapcsolodas", reason_code)
+    if stopping:
+      log.info("kapcsolat lezarva")
+    else:
+      log.warning("a kapcsolat megszakadt (%s); ujrakapcsolodas", reason_code)
+
+  def on_subscribe(client, userdata, mid, reason_codes, properties):
+    bad = [f"{t} ({rc})" for (t, _), rc in zip(subscriptions, reason_codes) if rc.is_failure]
+    if bad:
+      log.error("a broker elutasitotta a feliratkozast: %s", ", ".join(bad))
+    else:
+      log.info("feliratkozva: %d topic", len(reason_codes))
 
   def on_connect_fail(client, userdata):
     log.warning("nem sikerult kapcsolodni: %s:%d; ujraprobalas", cfg.host, cfg.port)
@@ -75,6 +85,7 @@ def make_client(cfg, inbox: queue.Queue, subscriptions: list):
   client.on_connect = on_connect
   client.on_disconnect = on_disconnect
   client.on_connect_fail = on_connect_fail
+  client.on_subscribe = on_subscribe
   client.on_message = on_message
   return client
 
@@ -101,10 +112,10 @@ def run(args) -> int:
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
   core = ServerCore(cfg.server, data / "firmware", publish)
-  client = make_client(cfg.broker, inbox, core.subscriptions())
+  stop = []
+  client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
   holder["client"] = client
 
-  stop = []
   signal.signal(signal.SIGINT, lambda *_: stop.append(1))
   signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
 
@@ -123,6 +134,7 @@ def run(args) -> int:
         continue
       core.on_message(topic, payload, time.monotonic())
   finally:
+    stop.append(1)
     log.info("fw_server leall")
     client.disconnect()
     client.loop_stop()
