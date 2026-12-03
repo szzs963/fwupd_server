@@ -40,6 +40,10 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 ### Fixed
 
+- `fwserver`: képváltáskor (a `current` átírása után) a napló WARNING szintű „a bejelentes
+  leall” sort írt, pedig a szerver csak az új képre váltott; most INFO szintű
+  „kepvaltas: <régi> -> <új>” sor jelzi.
+
 ### Security
 
 ### Dependencies

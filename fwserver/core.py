@@ -89,9 +89,13 @@ class ServerCore:
       ts.problem = text
 
   def _drop_image(self, ts: TypeState) -> None:
+    """Stop announcing: there is no announceable image any more."""
     if ts.image is not None:
       log.warning("%s: a bejelentes leall (volt: %s md5=%s)", ts.dev_type,
                   ts.image.version, ts.image.md5)
+    self._clear_image(ts)
+
+  def _clear_image(self, ts: TypeState) -> None:
     ts.image = None
     ts.pending.clear()
     ts.serving = False
@@ -123,7 +127,10 @@ class ServerCore:
       image = replace(image, data=bytes(data))
       log.warning("%s: PROBA: a kuldott adat %#x. bajtja atbillentve, a bejelentett md5 "
                   "az eredeti", ts.dev_type, self.flip_byte)
-    self._drop_image(ts)
+    if ts.image is not None:
+      log.info("%s: kepvaltas: %s -> %s, a folyo kuldes leall", ts.dev_type,
+               ts.image.version, image.version)
+    self._clear_image(ts)
     ts.image = image
     ts.cursor = 0
     self._set_problem(ts, None)

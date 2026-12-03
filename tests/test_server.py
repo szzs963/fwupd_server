@@ -289,6 +289,8 @@ class CoreTest(unittest.TestCase):
     with self.assertLogs("fwserver", "INFO") as cm:
       self.core.tick(60.0)
     self.assertTrue(any("aktualis kep: v=0.2.0" in m for m in cm.output))
+    self.assertTrue(any("INFO" in m and "kepvaltas: 0.1.0 -> 0.2.0" in m for m in cm.output))
+    self.assertFalse(any("WARNING" in m for m in cm.output))
     self.assertEqual(self.net.take("info"), [protocol.info_payload("0.2.0", md5_2, 3000, 512)])
     self.assertFalse(self.core.types["rtumio"].pending)  # old requests dropped
 

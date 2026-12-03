@@ -4,10 +4,6 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Hibák
 
-- Képváltáskor (`current` átírása) a szerver „a bejelentes leall” figyelmeztetést
-  ír, pedig csak átvált az új képre (*fwserver/core.py* `refresh()` → `_drop_image()`).
-  (2026-12-02)
-
 ## Tervezett
 
 - A protokoll terve: `../szzs_sw_rtum_io/docs/fw_mqtt.md` (rtum_io ef291dd; a
