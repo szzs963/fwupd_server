@@ -1,4 +1,4 @@
-# --- Python: generált, helyi ---
+# --- Python: generalt, helyi ---
 __pycache__/
 *.py[cod]
 /.venv/
@@ -10,11 +10,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# --- kiadási csomagok ---
+# --- kiadasi csomagok ---
 *.zip
 *.tar.gz
 
-# --- firmware-binárisok (a firmware-projektekből jönnek, nem ide valók) ---
+# --- firmware-binarisok (a firmware-projektekbol jonnek, nem ide valok) ---
 *.bin
 *.hex
 *.elf
@@ -22,10 +22,10 @@ __pycache__/
 *.map
 /firmware/
 
-# --- a szerver adatgyökere: jelszó, firmware-képek, kulcsok, napló (D-003) ---
+# --- a szerver adatgyokere: jelszo, firmware-kepek, kulcsok, naplo (D-003) ---
 /data/
 
-# --- titok: jelszó, bróker-adatok, kulcs, token ---
+# --- titok: jelszo, broker-adatok, kulcs, token ---
 .env
 .env.*
 *.secret
@@ -47,7 +47,7 @@ config.local.*
 *.local.json
 *.local.ini
 
-# --- szerkesztő, OS ---
+# --- szerkeszto, OS ---
 *~
 \#*\#
 .#*
@@ -55,9 +55,9 @@ config.local.*
 .vscode/
 .idea/
 
-# --- helyi, nem repó-tartalom ---
+# --- helyi, nem repo-tartalom ---
 /temp/
 
-# A dokumentáció (*.md, docs/, CLAUDE.md) SZÁNDÉKOSAN nincs kizárva.
-# Ha egyszer nyilvános kulcs vagy minta-konfiguráció (pl. *.example) kerül a
-# repóba, azt itt kifejezett kivétellel (!minta) kell engedni.
+# A dokumentacio (*.md, docs/, CLAUDE.md) SZANDEKOSAN nincs kizarva.
+# Ha egyszer nyilvanos kulcs vagy minta-konfiguracio (pl. *.example) kerul a
+# repoba, azt itt kifejezett kivetellel (!minta) kell engedni.
