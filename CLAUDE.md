@@ -10,7 +10,7 @@
 
 - **A szerver és az eszközei közös kódja az `fwserver/` csomag** (a kép ellenőrzése,
   a kísérőfájl): a `tools/` szkriptjei is ezt használják, másolat nem készül.
-- **A protokoll gazdája az eszközoldal** (`../szzs_sw_rtum_io/docs/`): a topicokat,
+- **A protokoll gazdája az eszközoldal** (`/media/wrkvol/Projects/fwupd/docs/protokoll.md`): a topicokat,
   az üzenetformátumot ott tervezik a felhasználóval; itt csak átvesszük, nem
   találjuk ki külön.
 - **Titok soha nem kerül gitbe:** a bróker belépési adatai, a jelszavak, az

@@ -68,7 +68,7 @@ class SignTest(unittest.TestCase):
 
   def test_info_payload(self):
     self.assertEqual(protocol.info_payload("0.1.0", "ab" * 16, 10, 512, "cd" * 64),
-                     f"v=0.1.0 md5={'ab' * 16} len=10 chunk=512 sig={'cd' * 64}".encode())
+                     f"p=2 v=0.1.0 md5={'ab' * 16} len=10 chunk=512 sig={'cd' * 64}".encode())
 
   # --- fw_pack and the store ----------------------------------------------
 

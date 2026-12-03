@@ -5,10 +5,11 @@ Template: config.example.toml.
 """
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .protocol import CHUNK_SIZES
+from .sidecar import DEVICE_TYPES
 
 
 class ConfigError(Exception):
@@ -44,9 +45,21 @@ class ServerConfig:
 
 
 @dataclass(frozen=True)
+class TypeConfig:
+  """Per device type transfer settings: [type.<type>], defaults from [server]."""
+  chunk: int = 512
+  chunk_interval: float = 0.15
+
+
+@dataclass(frozen=True)
 class Config:
   broker: BrokerConfig
   server: ServerConfig
+  types: dict = field(default_factory=dict)  # type -> TypeConfig, only the configured ones
+
+  def type_config(self, dev_type: str) -> TypeConfig:
+    return self.types.get(dev_type) or TypeConfig(self.server.chunk,
+                                                  self.server.chunk_interval)
 
 
 def _section(raw: dict, name: str, cls, required=()):
@@ -79,16 +92,20 @@ def load(path: Path) -> Config:
     raise ConfigError(f"nincs konfiguracio: {path} (minta: config.example.toml)") from e
   except (OSError, tomllib.TOMLDecodeError) as e:
     raise ConfigError(f"{path}: nem olvashato: {e}") from e
-  unknown = set(raw) - {"broker", "server"}
+  unknown = set(raw) - {"broker", "server", "type"}
   if unknown:
     raise ConfigError(f"{path}: ismeretlen szakasz: {', '.join(sorted(unknown))}")
   try:
     broker = _section(raw, "broker", BrokerConfig, required=("host",))
     server = _section(raw, "server", ServerConfig)
+    types = _types(raw.get("type", {}), server)
   except ConfigError as e:
     raise ConfigError(f"{path}: {e}") from e
-  if server.chunk not in CHUNK_SIZES:
-    raise ConfigError(f"{path}: [server] chunk: {CHUNK_SIZES} egyike kell")
+  for name, tc in [("server", server)] + [(f"type.{t}", c) for t, c in types.items()]:
+    if tc.chunk not in CHUNK_SIZES:
+      raise ConfigError(f"{path}: [{name}] chunk: {CHUNK_SIZES} egyike kell")
+    if tc.chunk_interval <= 0:
+      raise ConfigError(f"{path}: [{name}] chunk_interval: pozitiv kell")
   if not 0 < broker.port < 65536:
     raise ConfigError(f"{path}: [broker] port: hibas")
   if not server.topic_prefix or any(c in server.topic_prefix for c in "/+#"):
@@ -97,4 +114,19 @@ def load(path: Path) -> Config:
               "reboot_timeout"):
     if getattr(server, key) <= 0:
       raise ConfigError(f"{path}: [server] {key}: pozitiv kell")
-  return Config(broker, server)
+  return Config(broker, server, types)
+
+
+def _types(raw: dict, server: ServerConfig) -> dict:
+  if not isinstance(raw, dict):
+    raise ConfigError("[type]: nem tablazat")
+  types = {}
+  for dev_type, sec in raw.items():
+    name = f"type.{dev_type}"
+    if dev_type not in DEVICE_TYPES:
+      raise ConfigError(f"[{name}]: ismeretlen eszkoztipus ({', '.join(DEVICE_TYPES)})")
+    if not isinstance(sec, dict):
+      raise ConfigError(f"[{name}]: nem tablazat")
+    merged = {"chunk": server.chunk, "chunk_interval": server.chunk_interval, **sec}
+    types[dev_type] = _section({name: merged}, name, TypeConfig)
+  return types

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from fwserver import protocol  # noqa: E402
-from fwserver.config import ConfigError, ServerConfig, load  # noqa: E402
+from fwserver.config import ConfigError, ServerConfig, TypeConfig, load  # noqa: E402
 from fwserver.core import ServerCore  # noqa: E402
 from fwserver.crc import crc32_mpeg2  # noqa: E402
 from fwserver.sidecar import render  # noqa: E402
@@ -43,51 +43,67 @@ class CrcTest(unittest.TestCase):
     self.assertEqual(crc32_mpeg2(data), ref(data))
 
 
-def check_data(payload: bytes):
-  """Parse a data message the way the device does; return (md5, offset, data)."""
-  md5, offset, length, crc = struct.unpack_from("<16sIHI", payload)
-  data = payload[26:]
-  assert len(data) == length
-  assert crc == crc32_mpeg2(data, crc32_mpeg2(payload[:22]))
-  return md5.hex(), offset, data
+def check_data(payload: bytes, md5: str, length: int = 5000, chunk: int = 512):
+  """Check a data message the way the device does; return (index, data)."""
+  return protocol.check_data(payload, md5, chunk, length)
 
 
 class ProtocolTest(unittest.TestCase):
   def test_data_layout(self):
     md5 = "818e50eb6b9a5fb24e96f5f216ecd0b0"
-    p = protocol.data_payload(md5, 1024, b"\x0d\x0a\x00abc")
-    self.assertEqual(len(p), 26 + 6)
-    self.assertEqual(p[:16], bytes.fromhex(md5))
-    self.assertEqual(p[16:20], b"\x00\x04\x00\x00")
-    self.assertEqual(p[20:22], b"\x06\x00")
-    self.assertEqual(check_data(p), (md5, 1024, b"\x0d\x0a\x00abc"))
+    data = b"\x0d\x0a\x00abc"
+    p = protocol.data_payload(md5, 2, 512, data)
+    # the CRC covers the same bytes as the 1st version's binary header
+    crc = crc32_mpeg2(data, crc32_mpeg2(bytes.fromhex(md5) + struct.pack("<IH", 1024, 6)))
+    self.assertEqual(p, f"p=2 img=818e50eb i=2 crc={crc:08x} d=DQoAYWJj".encode())
+    self.assertEqual(check_data(p, md5, 1030), (2, data))
+    for bad in (p.replace(b"i=2", b"i=1"),            # offset in the CRC
+                p.replace(b"img=818e50eb", b"img=818e50ec"),
+                p.replace(b"DQoAYWJj", b"DQoAYWJk"),
+                p.replace(b"p=2", b"p=1")):
+      with self.assertRaises(protocol.ProtocolError):
+        check_data(bad, md5, 1030)
+    with self.assertRaises(protocol.ProtocolError):  # length: not the last chunk
+      check_data(p, md5, 2000)
 
   def test_info(self):
     self.assertEqual(protocol.info_payload("0.1.0", "ab" * 16, 76440, 512),
-                     b"v=0.1.0 md5=" + b"ab" * 16 + b" len=76440 chunk=512")
+                     b"p=2 v=0.1.0 md5=" + b"ab" * 16 + b" len=76440 chunk=512")
 
   def test_req(self):
-    r = protocol.parse_req(b"id=rtumio-3434 md5=" + b"0f" * 16 + b" chunk=512 miss=0501")
-    self.assertEqual(r.client_id, "rtumio-3434")
-    self.assertEqual(r.missing_indexes(10), [0, 2, 8])
-    self.assertEqual(r.missing_indexes(8), [0, 2])
+    r = protocol.parse_req(b"p=2 id=rtumio-3434 md5=" + b"0f" * 16
+                           + b" chunk=512 from=16 miss=0501")
+    self.assertEqual((r.client_id, r.first), ("rtumio-3434", 16))
+    self.assertEqual(r.missing_indexes(30), [16, 18, 24])
+    self.assertEqual(r.missing_indexes(24), [16, 18])
 
   def test_req_errors(self):
-    good = {"id": "a", "md5": "0f" * 16, "chunk": "512", "miss": "ff"}
-    for key, bad in (("id", "a b/c"), ("md5", "0F" * 16), ("chunk", "x"), ("miss", "f"),
-                     ("miss", "FF")):
+    good = {"p": "2", "id": "a", "md5": "0f" * 16, "chunk": "512", "from": "0", "miss": "ff"}
+    for key, bad in (("p", "1"), ("id", "a/c"), ("md5", "0F" * 16), ("chunk", "x"),
+                     ("from", "-1"), ("from", "01"), ("miss", "f"), ("miss", "FF"),
+                     ("miss", "00" * 65)):
       f = dict(good, **{key: bad})
       text = " ".join(f"{k}={v}" for k, v in f.items()).encode()
       with self.assertRaises(protocol.ProtocolError, msg=f"{key}={bad}"):
         protocol.parse_req(text)
-    with self.assertRaises(protocol.ProtocolError):
-      protocol.parse_req(b"id=a md5=" + b"0f" * 16 + b" chunk=512")
+    fields = [f"{k}={v}" for k, v in good.items()]
+    for text in (" ".join(fields[:-1]),                       # missing field
+                 " ".join(fields[:3] + fields[4:] + [fields[3]]),  # order
+                 " ".join(fields[1:]),                         # no p
+                 " ".join(fields + ["x=1"]),                   # unknown field
+                 " ".join(fields) + " "):
+      with self.assertRaises(protocol.ProtocolError, msg=text):
+        protocol.parse_req(text.encode())
+    self.assertEqual(protocol.parse_req(" ".join(fields).encode()).missing, b"\xff")
 
   def test_status(self):
-    s = protocol.parse_status("fw/rtumio/rtumio-1/status", b"st=dl md5=ab got=10 len=20")
-    self.assertEqual((s.client_id, s.state, s.fields["got"]), ("rtumio-1", "dl", "10"))
+    s = protocol.parse_status("fw/rtumio/rtumio-1/status", b"p=2 st=dl md5=ab got=10 len=20")
+    self.assertEqual((s.client_id, s.state, s.fields), ("rtumio-1", "dl",
+                     {"md5": "ab", "got": "10", "len": "20"}))
     with self.assertRaises(protocol.ProtocolError):
-      protocol.parse_status("fw/rtumio/status", b"st=run")
+      protocol.parse_status("fw/rtumio/status", b"p=2 st=run")
+    with self.assertRaises(protocol.ProtocolError):
+      protocol.parse_status("fw/rtumio/rtumio-1/status", b"st=run")
 
 
 class ConfigTest(unittest.TestCase):
@@ -118,6 +134,39 @@ class ConfigTest(unittest.TestCase):
         load(self.write(text))
     with self.assertRaises(ConfigError):
       load(Path("/nonexistent/config.toml"))
+
+  def test_type_sections(self):
+    cfg = load(self.write('[broker]\nhost = "h"\n[server]\nchunk = 256\n'
+                          '[type.rtumio]\nchunk = 32\n[type.rtumsw]\nchunk_interval = 1\n'))
+    self.assertEqual(cfg.type_config("rtumio").chunk, 32)
+    self.assertEqual(cfg.type_config("rtumio").chunk_interval, 0.15)
+    self.assertEqual((cfg.type_config("rtumsw").chunk, cfg.type_config("rtumsw").chunk_interval),
+                     (256, 1.0))
+    self.assertEqual(cfg.type_config("rtucsl").chunk, 256)  # not configured: [server]
+    for text in ('[type.foo]\nchunk = 32\n', '[type.rtumio]\nchunk = 2048\n',
+                 '[type.rtumio]\nchunk = 48\n', '[type.rtumio]\nidle_timeout = 1\n',
+                 '[type.rtumio]\nchunk_interval = 0\n', 'type = 1\n'):
+      with self.assertRaises(ConfigError, msg=text):
+        load(self.write('[broker]\nhost = "h"\n' + text))
+
+  def test_type_chunk_used(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    store = Path(tmp.name)
+    data, md5 = put_image(store, "0.1.0", 1000)
+    (store / "rtumio" / "current").write_text("0.1.0\n")
+    net = FakeNet()
+    core = ServerCore(ServerConfig(), store, net.publish, dev_types=("rtumio",),
+                      types={"rtumio": TypeConfig(32, 0.01)})
+    with self.assertLogs("fwserver", "INFO"):
+      core.tick(0.0)
+      self.assertEqual(net.take("info"), [protocol.info_payload("0.1.0", md5, 1000, 32)])
+      core.on_message("fw/rtumio/req", f"p=2 id=a md5={md5} chunk=32 from=29 miss=05"
+                      .encode(), 0.0)
+      for t in (0.0, 0.01):
+        core.tick(t)
+    got = [protocol.check_data(d, md5, 32, 1000) for d in net.take("data")]
+    self.assertEqual(got, [(29, data[928:960]), (31, data[992:1000])])
 
   def test_int_for_float(self):
     cfg = load(self.write('[broker]\nhost = "h"\n[server]\ninfo_interval = 10\n'))
@@ -173,13 +222,15 @@ class CoreTest(unittest.TestCase):
   def tearDown(self):
     self.tmp.cleanup()
 
-  def req(self, missing, md5=None, chunk=512, now=0.0, client="rtumio-1"):
-    n = protocol.n_chunks(len(self.data), 512)
-    bits = bytearray((n + 7) // 8)
+  def req(self, missing, md5=None, chunk=512, now=0.0, client="rtumio-1", first=None):
+    """One window from 'first' (default: the first missing chunk) to the image end."""
+    n = protocol.n_chunks(len(self.data), chunk)
+    first = min(missing) if first is None else first
+    bits = bytearray((n - first + 7) // 8)
     for i in missing:
-      bits[i >> 3] |= 1 << (i & 7)
-    self.core.on_message("fw/rtumio/req", f"id={client} md5={md5 or self.md5} "
-                         f"chunk={chunk} miss={bits.hex()}".encode(), now)
+      bits[(i - first) >> 3] |= 1 << ((i - first) & 7)
+    self.core.on_message("fw/rtumio/req", f"p=2 id={client} md5={md5 or self.md5} "
+                         f"chunk={chunk} from={first} miss={bits.hex()}".encode(), now)
 
   def run_for(self, start, seconds, step=0.05):
     t = start
@@ -215,13 +266,12 @@ class CoreTest(unittest.TestCase):
     self.req(range(n), now=0.1)
     self.run_for(0.1, 3.0)
     image = bytearray(len(self.data))
-    chunks = [check_data(p) for p in self.net.take("data")]
-    self.assertEqual([c[1] for c in chunks], [i * 512 for i in range(n)])
-    for md5, offset, data in chunks:
-      self.assertEqual(md5, self.md5)
-      image[offset:offset + len(data)] = data
+    chunks = [check_data(p, self.md5) for p in self.net.take("data")]
+    self.assertEqual([c[0] for c in chunks], list(range(n)))
+    for idx, data in chunks:
+      image[idx * 512:idx * 512 + len(data)] = data
     self.assertEqual(bytes(image), self.data)
-    self.assertEqual(len(chunks[-1][2]), 5000 - 9 * 512)
+    self.assertEqual(len(chunks[-1][1]), 5000 - 9 * 512)
 
   def test_flip_byte(self):
     self.core = ServerCore(self.cfg, self.store, self.net.publish, dev_types=("rtumio",),
@@ -231,8 +281,8 @@ class CoreTest(unittest.TestCase):
     self.assertEqual(self.net.take("info"), [protocol.info_payload("0.1.0", self.md5, 5000, 512)])
     self.req([4], now=0.1)
     self.run_for(0.1, 1.0)
-    md5, offset, data = check_data(self.net.take("data")[0])  # the chunk crc is valid
-    self.assertEqual((md5, offset), (self.md5, 0x800))
+    idx, data = check_data(self.net.take("data")[0], self.md5)  # the chunk crc is valid
+    self.assertEqual(idx, 4)
     self.assertEqual(data[0], self.data[0x800] ^ 0xFF)
     self.assertEqual(data[1:], self.data[0x801:0xA00])
 
@@ -248,20 +298,24 @@ class CoreTest(unittest.TestCase):
     self.core.tick(0.0)        # sends 1, cursor -> 2
     self.req([0, 3], now=0.0)  # a second device
     self.run_for(0.15, 1.0)
-    offsets = [check_data(p)[1] // 512 for p in self.net.take("data")]
-    self.assertEqual(offsets, [1, 3, 5, 8, 0])
+    indexes = [check_data(p, self.md5)[0] for p in self.net.take("data")]
+    self.assertEqual(indexes, [1, 3, 5, 8, 0])
 
   def test_dropped_requests(self):
     self.core.tick(0.0)
     with self.assertLogs("fwserver", "INFO") as cm:
       self.req([0], md5="0" * 32)
       self.req([0], chunk=256)
-      self.core.on_message("fw/rtumio/req", f"id=x md5={self.md5} chunk=512 miss=ffff00"
-                           .encode(), 0.0)
+      self.req([2], first=2)  # fine: ends inside the image
+      # from= after the last chunk (n = 10), a whole bitmap byte after the last chunk
+      for first, miss in ((10, "01"), (0, "ffff00"), (0, "ff" * 64), (3, "ffff")):
+        self.core.on_message("fw/rtumio/req", f"p=2 id=x md5={self.md5} chunk=512 "
+                             f"from={first} miss={miss}".encode(), 0.0)
       self.core.on_message("fw/rtumio/req", b"garbage", 0.0)
-    self.assertEqual(len(cm.output), 4)
+    self.assertEqual(len(cm.output), 8)  # 7 dropped + "kuldes indul"
+    self.assertEqual(self.core.types["rtumio"].pending, {2})
     self.run_for(0.0, 1.0)
-    self.assertEqual(self.net.take("data"), [])
+    self.assertEqual([check_data(d, self.md5)[0] for d in self.net.take("data")], [2])
 
   def test_not_sent_while_offline(self):
     self.core.tick(0.0)
@@ -318,19 +372,19 @@ class CoreTest(unittest.TestCase):
 
   def test_update_reported(self):
     with self.assertLogs("fwserver", "INFO") as cm:
-      self.status("st=run v=0.0.9 md5=" + "1" * 32, 0.0)
-      self.status("st=erase md5=" + self.md5, 1.0)
-      self.status(f"st=dl md5={self.md5} got=512 len=5000 miss=9", 5.0)
-      self.status(f"st=verify md5={self.md5}", 9.0)
-      self.status(f"st=reboot md5={self.md5}", 10.0)
-      self.status(f"st=run v=0.1.0 md5={self.md5}", 20.0)
+      self.status("p=2 st=run v=0.0.9 md5=" + "1" * 32, 0.0)
+      self.status("p=2 st=erase md5=" + self.md5, 1.0)
+      self.status(f"p=2 st=dl md5={self.md5} got=512 len=5000 miss=9", 5.0)
+      self.status(f"p=2 st=verify md5={self.md5}", 9.0)
+      self.status(f"p=2 st=reboot md5={self.md5}", 10.0)
+      self.status(f"p=2 st=run v=0.1.0 md5={self.md5}", 20.0)
       self.core.tick(200.0)
     self.assertTrue(any("FRISSITVE " + "1" * 32 + " -> " + self.md5 in m for m in cm.output))
     self.assertFalse(any("ERROR" in m for m in cm.output))
 
   def test_stuck_and_lost(self):
-    self.status(f"st=dl md5={self.md5} got=512 len=5000 miss=9", 0.0, client="a")
-    self.status(f"st=reboot md5={self.md5}", 0.0, client="b")
+    self.status(f"p=2 st=dl md5={self.md5} got=512 len=5000 miss=9", 0.0, client="a")
+    self.status(f"p=2 st=reboot md5={self.md5}", 0.0, client="b")
     with self.assertLogs("fwserver", "WARNING") as cm:
       self.core.tick(150.0)
       self.core.tick(160.0)  # each reported once

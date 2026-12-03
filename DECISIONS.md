@@ -162,3 +162,27 @@ alatt (titkos: PKCS8 PEM, 0600; nyilvános: 64 hexa).
 **Következmények:** A titkos kulcs minden gépen és a NAS-mentésben is ott van: aki a
 kötethez vagy a mentéshez hozzáfér, aláírhat. Kulcscserekor a `key` mező mutatja, melyik
 kulccsal készült egy kép. A `fw_pack` a kiadó gépen is a `cryptography`-t igényli.
+
+## D-006: A protokoll 2. változata; az 1. megszűnik, a chunk típusonként a `config.toml`-ban (2026-12-03)
+
+**Állapot:** elfogadva
+
+**Helyzet:** Az eszközoldal a protokollt a közös fwupd modulba vitte, és 2. változatot
+tervezett (fwupd D-010, `/media/wrkvol/Projects/fwupd/docs/protokoll.md`): szöveges
+`data` Base64-gyel (a BC660K a vett tartalmat szövegként adja), ablakos `req`,
+32–1024-es chunk, minden üzenet `p=2`-vel kezdődik. A rtum_io átállt (e128a97).
+
+**Döntés:** A szerver csak a 2. változatot beszéli; az 1. változat kódja megszűnt. A
+`chunk` és a `chunk_interval` eszköztípusonként a `config.toml` `[type.<típus>]`
+táblájában állítható, alapértéke a `[server]` táblából jön.
+
+**Indoklás és elvetett lehetőségek:**
+- Mindkét változat kiszolgálása (átmenetként): 1. változatú firmware ma csak a pad
+  eszközein fut, ezek debuggerrel frissíthetők; a kettős kód nem érte meg.
+- A chunk a kép kísérőfájljában: a chunk az átvitel tulajdonsága (a modem, a bróker
+  szabja meg), nem a képé; így újracsomagolás nélkül változtatható.
+
+**Következmények:** 1. változatú eszközt ez a szerver nem tud frissíteni. Ha terepen
+is lesz ilyen, a kettős kiszolgálást újra mérlegelni kell (fwupd protokoll.md
+„Nyitott”). A chunk egy kép kiszolgálása közben nem változhat: a szerver induláskor
+olvassa be.

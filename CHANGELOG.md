@@ -34,6 +34,16 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 ### Changed
 
+- **[TÖRÉS]** A szerver a protokoll 2. változatát beszéli
+  (*/media/wrkvol/Projects/fwupd/docs/protokoll.md*, fwupd D-010; DECISIONS.md D-006):
+  minden üzenet `p=2`-vel kezdődik, a `data` szöveges (`img= i= crc= d=<Base64>`), a
+  `req` ablakos (`from= miss=`, legfeljebb 64 B), a `chunk` 32–1024.
+  - az 1. változatú firmware-t futtató eszközt ez a szerver nem frissíti
+  - új: `[type.<típus>] chunk`, `chunk_interval` a `config.toml`-ban; nélküle a
+    `[server]` értéke érvényes (*docs/server.md*)
+  - `tools/fw_e2e.py`: a p=2 szerint játszik, ideiglenes adatgyökérrel és eldobható
+    kulccsal aláírt képpel (a valódi kulcsos adatgyökérrel is fut)
+
 ### Deprecated
 
 ### Removed
@@ -58,6 +68,8 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 - Szerver a valódi brókeren (2026-12-02): `tools/fw_e2e.py` sikeres, 20000 B-os
   mesterséges kép, 8 szándékosan eldobott darab újrakérve
   (*docs/notes/2026-12-02-e2e-proba.md*). Valódi eszközön még nem.
+- p=2 (2026-12-03): `tools/fw_e2e.py` a pad-brókeren sikeres (20000 B, 512-es chunk, 8
+  eldobott darab újrakérve, 13,6 s); valódi eszközön még nem.
 - `fw_pack`: egységtesztek (`tests/`); a 2026-12-02 17:08-as `rtum_io_app.bin`-en
   (76448 B) próbacsomagolás `--no-tag-check`-kel, az MD5 (`afd07acf…0a45`) egyezik a
   független számítással és a táblabelivel.

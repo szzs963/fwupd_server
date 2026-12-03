@@ -13,11 +13,17 @@ password = ""
 # ca_file   = ""
 
 [server]
-# Az alapertekek (../szzs_sw_rtum_io/docs/fw_mqtt.md):
+# Az alapertekek (/media/wrkvol/Projects/fwupd/docs/protokoll.md, p=2):
 # topic_prefix   = "fw"
 # info_interval  = 60.0   # s, a bejelentes periodusa
-# chunk          = 512    # 256, 512 vagy 1024
+# chunk          = 512    # 32, 64, 128, 256, 512 vagy 1024
 # chunk_interval = 0.15   # s ket darab kozott, eszkoztipusonkent
 # idle_timeout   = 30.0   # s req nelkul, miutan minden darab kiment
 # stuck_timeout  = 120.0  # s elorehaladas nelkul: figyelmeztetes
 # reboot_timeout = 120.0  # s a 'reboot' utan a 'run'-ig
+
+# Eszkoztipusonkent eltero darabmeret es utem (rtumio, rtumsw, rtucsl);
+# ami hianyzik, a [server] erteke:
+# [type.rtumio]
+# chunk          = 1024
+# chunk_interval = 0.15

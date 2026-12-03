@@ -1,8 +1,8 @@
 # A szerver
 
 A szerver az MQTT-brókeren át juttatja ki a firmware-tárban kijelölt képeket. A
-protokoll gazdája az eszközoldal: `../szzs_sw_rtum_io/docs/fw_mqtt.md` (a topicok, az
-üzenetek, az eszköz állapotgépe); ez a leírás csak a szerver működését és
+protokoll gazdája az eszközoldal, a közös fwupd modul: `/media/wrkvol/Projects/fwupd/docs/protokoll.md`, 2. változat
+(`p=2`; a topicok, az üzenetek, az eszköz állapotgépe); ez a leírás csak a szerver működését és
 beállításait írja le.
 
 ## Indítás
@@ -46,15 +46,20 @@ Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
   elvesznek.
 - **Betöltés:** a kísérőfájlt és a képet a `fw_pack`-kal azonos kód ellenőrzi
   (tábla, MD5, hossz); a kiküldött bájtokat a szerver maga is újraellenőrzi.
-- **Kérés (`req`, QoS 1):** csak az aktuális kép MD5-jére, a beállított `chunk`-kal és
-  pontos hosszúságú bittérképpel fogadja el; különben eldobja és naplózza. Az
-  elfogadott kérés hiányzó darabjai a típus „küldendő” halmazába kerülnek; több eszköz
-  kérései ugyanoda.
-- **Küldés (`data`, QoS 0):** a halmazból offset szerint körbe-körbe, `chunk_interval`-
-  onként egy darab (alapérték: 512 B / 150 ms). A darab fejléce 26 bájt: a kép MD5-je
-  (16 B, az `info` hexájának bájtjai), offset (LE), hossz (LE), CRC-32/MPEG-2 (LE) a
-  fejléc 0–21. bájtjára és az adatra (`fwserver/crc.py`). Ha nincs kapcsolat, nem
-  küld, és a darab a halmazban marad. Lemaradás után nem pótol gyorsabb ütemben.
+- **Üzenetek:** mind szöveg, `p=2`-vel kezdődik, a mezők sorrendje kötött. Más
+  változatú, ismeretlen vagy hiányzó mezős, rossz sorrendű üzenetet a szerver eldob és
+  naplóz.
+- **Kérés (`req`, QoS 1):** egy ablakra szól (`from=` az első darab indexe, `miss=` a
+  bittérkép, 1–64 bájt). Csak az aktuális kép MD5-jére és a típus `chunk`-jával fogadja
+  el; ha a `from` vagy a bittérkép egy egész bájtja a képen túlra mutat, eldobja és
+  naplózza. Az ablak hiányzó darabjai a típus „küldendő” halmazába kerülnek; több
+  eszköz kérései ugyanoda.
+- **Küldés (`data`, QoS 0):** a halmazból index szerint körbe-körbe, `chunk_interval`-
+  onként egy darab (alapérték: 512 B / 150 ms, típusonként állítható):
+  `p=2 img=<az MD5 első 8 hexája> i=<index> crc=<8 hexa> d=<Base64>`. A CRC-32/MPEG-2
+  (`fwserver/crc.py`) a teljes MD5-re, az offsetre (LE4), a hosszra (LE2) és az adatra
+  számolódik. Ha nincs kapcsolat, nem küld, és a darab a halmazban marad. Lemaradás
+  után nem pótol gyorsabb ütemben.
 - **A küldés vége:** ha a halmaz kiürült, és `idle_timeout`-ig (30 s) nem jött kérés.
 - **Állapot (`status`):** naplózza az eszközök állapotváltásait. Külön jelzi:
   - `FRISSITVE <régi md5> -> <új md5>`: a `reboot` után az új MD5-tel jött `run`;
@@ -81,16 +86,20 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `tls`, `ca_file` | `false`, üres | TLS; üres `ca_file`-lal a rendszer tanúsítványai |
 | `[server] topic_prefix` | `fw` | a topicok eleje: `<prefix>/<típus>/...` |
 | `info_interval` | 60.0 | s, a bejelentés periódusa |
-| `chunk` | 512 | darabméret: 256, 512 vagy 1024 |
+| `chunk` | 512 | darabméret: 32, 64, 128, 256, 512 vagy 1024 |
 | `chunk_interval` | 0.15 | s két darab között, eszköztípusonként |
 | `idle_timeout` | 30.0 | s kérés nélkül a halmaz kiürülése után |
 | `stuck_timeout` | 120.0 | s előrehaladás nélkül: figyelmeztetés |
 | `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
+| `[type.<típus>] chunk`, `chunk_interval` | a `[server]` értéke | eszköztípusonként eltérő darabméret és ütem (DECISIONS.md D-006) |
+
+A `chunk` egy kép kiszolgálása közben nem változik: a szerver induláskor olvassa be.
 
 ## Próba eszköz nélkül: `tools/fw_e2e.py`
 
-Elindítja a szervert `fwtest` előtaggal és egy mesterséges képpel egy ideiglenes
-tárban, és egy eszközt játszik: `info` → `req` → `data` (CRC és MD5 ellenőrzése, az első
+Elindítja a szervert `fwtest` előtaggal, egy ideiglenes adatgyökérrel (a `config.toml`
+linkelve, egy eldobható Ed25519-kulcspár) és egy ezzel aláírt mesterséges képpel, és
+egy eszközt játszik: `info` → `req` (ablakos) → `data` (CRC és MD5 ellenőrzése, az első
 körben minden 5. darab szándékosan eldobva) → `verify` → `reboot` / `run`. Sikeres, ha a
 kép hibátlan, és a szerver naplózza a frissítést (kb. 10 s).
 

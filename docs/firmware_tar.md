@@ -2,7 +2,7 @@
 
 A szerver a firmware-képeket a firmware-tárból veszi (DECISIONS.md D-001). A tár az
 adatgyökér `firmware/` könyvtára (D-003; alapértelmezésben a repó `data/firmware/`). A
-protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
+protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/protokoll.md`.
 
 ## A tár szerkezete
 
@@ -110,7 +110,7 @@ sig = "<128 hexa>"
 | `firmware.version` | a tag `v` nélkül; ez az `info` `v=` mezője | eltér a könyvtár nevétől: nem tölti be |
 | `firmware.file` | a kép fájlneve, ugyanebben a könyvtárban | |
 | `firmware.len` | a kép hossza (= a táblabeli programhossz) | újraszámolja és összeveti |
-| `firmware.md5` | az eszközoldali azonosító: a táblabeli MD5 szabványos alakja (fw_mqtt.md), **nem** a fájl `md5sum`-ja | újraszámolja és összeveti |
+| `firmware.md5` | az eszközoldali azonosító: a táblabeli MD5 szabványos alakja (fwupd `protokoll.md`), **nem** a fájl `md5sum`-ja | újraszámolja és összeveti |
 | `source.*` | eredet: projekt, a kiadási commit teljes hash-e, ideje (eltolással, pl. `+01:00`, mert a szerver több gépen fut) | csak naplózza |
 | `signature.*` | Ed25519-aláírás (pure, RFC 8032) a teljes képfájlra; `key`: kulcsazonosító kulcscseréhez | a formát ellenőrzi; ha van nyilvános kulcsa, az aláírást is, és aláíratlan képet nem jelent be; a `sig` az `info` `sig=` mezője |
 

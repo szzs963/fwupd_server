@@ -15,8 +15,8 @@ A tervezett működés (a protokoll még alakul):
 - Ed25519-aláírás kerül a képre (a titkos kulcs a köteten, a fw_keys/ alatt, D-005;
   gitben soha).
 
-A protokollt az eszközoldal tervezi: `../szzs_sw_rtum_io/docs/`. A topicnevek még
-nincsenek eldöntve.
+A protokollt az eszközoldal tervezi, a közös fwupd modulban: `/media/wrkvol/Projects/fwupd/docs/protokoll.md`
+(2. változat, `p=2`).
 
 ## Állapot
 

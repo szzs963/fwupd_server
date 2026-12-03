@@ -1,10 +1,11 @@
 """The server logic, without MQTT I/O (testable with a fake publisher and clock).
 
-The behaviour follows ../szzs_sw_rtum_io/docs/fw_mqtt.md, "A szerver menete":
+The behaviour follows /media/wrkvol/Projects/fwupd/docs/protokoll.md, "A szerver menete":
 - per device type one current image (<type>/current), announced on 'info'
   every info_interval seconds;
-- a 'req' for the current image adds its missing chunks to a pending set;
-  the set is sent round robin by offset, one chunk every chunk_interval;
+- a 'req' for the current image adds the missing chunks of its window to a pending
+  set; the set is sent round robin by index, one chunk every chunk_interval (both the
+  chunk size and the pace are per device type, [type.<type>]);
 - 'status' messages are logged; stuck downloads and reboots without a
   following 'run' are reported.
 Several server instances on one type branch are not guarded against (D-003).
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import protocol
-from .config import ServerConfig
+from .config import ServerConfig, TypeConfig
 from .protocol import ProtocolError
 from .sidecar import DEVICE_TYPES
 from .store import Image, StoreError, current_version, load_image
@@ -32,6 +33,8 @@ Publish = Callable[[str, bytes, int], bool]
 @dataclass
 class TypeState:
   dev_type: str
+  chunk: int = 512
+  chunk_interval: float = 0.15
   image: Image | None = None
   problem: str | None = None      # last store problem, logged once
   pending: set = field(default_factory=set)
@@ -57,7 +60,8 @@ class Device:
 class ServerCore:
   def __init__(self, cfg: ServerConfig, store: Path, publish: Publish,
                dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None,
-               verify_sig: Callable[[bytes, str], None] | None = None):
+               verify_sig: Callable[[bytes, str], None] | None = None,
+               types: dict | None = None):
     self.cfg = cfg
     # checks the image signature; None: unsigned images are announced too
     self.verify_sig = verify_sig
@@ -66,7 +70,12 @@ class ServerCore:
     self.flip_byte = flip_byte
     self.store = store
     self.publish = publish
-    self.types = {t: TypeState(t) for t in dev_types}
+    # chunk and pace per type: types[t] (config [type.<t>]), else the [server] values
+    types = types or {}
+    self.types = {}
+    for t in dev_types:
+      tc = types.get(t) or TypeConfig(cfg.chunk, cfg.chunk_interval)
+      self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval)
     self.devices = {}  # (type, client id) -> Device
 
   # --- topics ----------------------------------------------------------
@@ -134,8 +143,8 @@ class ServerCore:
     ts.image = image
     ts.cursor = 0
     self._set_problem(ts, None)
-    log.info("%s: aktualis kep: v=%s md5=%s len=%d", ts.dev_type, image.version,
-             image.md5, len(image.data))
+    log.info("%s: aktualis kep: v=%s md5=%s len=%d chunk=%d", ts.dev_type, image.version,
+             image.md5, len(image.data), ts.chunk)
 
   # --- incoming ----------------------------------------------------------
 
@@ -164,19 +173,22 @@ class ServerCore:
       log.info("%s: req %s-tol mas kepre (md5=%s), eldobva", ts.dev_type,
                req.client_id, req.md5)
       return
-    if req.chunk != self.cfg.chunk:
+    if req.chunk != ts.chunk:
       log.warning("%s: req %s-tol chunk=%d, a szervere %d, eldobva", ts.dev_type,
-                  req.client_id, req.chunk, self.cfg.chunk)
+                  req.client_id, req.chunk, ts.chunk)
       return
-    count = protocol.n_chunks(len(img.data), self.cfg.chunk)
-    if len(req.missing) != (count + 7) // 8:
-      log.warning("%s: req %s-tol: a bitterkep %d bajt, %d kellene, eldobva",
-                  ts.dev_type, req.client_id, len(req.missing), (count + 7) // 8)
+    count = protocol.n_chunks(len(img.data), ts.chunk)
+    # the window must start inside the image, and its last byte must hold a chunk of it
+    # (bits after the last chunk are ignored)
+    if req.first >= count or req.first + 8 * (len(req.missing) - 1) >= count:
+      log.warning("%s: req %s-tol: az ablak (from=%d, %d bajt) a kepen kivul (%d darab), "
+                  "eldobva", ts.dev_type, req.client_id, req.first, len(req.missing), count)
       return
     missing = req.missing_indexes(count)
     ts.pending.update(missing)
     ts.last_req = now
-    log.debug("%s: req %s: %d darab hianyzik", ts.dev_type, req.client_id, len(missing))
+    log.debug("%s: req %s: from=%d, %d darab hianyzik", ts.dev_type, req.client_id,
+              req.first, len(missing))
     if not ts.serving and ts.pending:
       ts.serving = True
       ts.next_send = now
@@ -234,7 +246,7 @@ class ServerCore:
           img = ts.image
           if not self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
                               protocol.info_payload(img.version, img.md5, len(img.data),
-                                                    self.cfg.chunk, img.sig), 0):
+                                                    ts.chunk, img.sig), 0):
             # not connected (e.g. at start): do not wait a whole period
             ts.next_info = now + INFO_RETRY
       self._send(ts, now)
@@ -249,17 +261,17 @@ class ServerCore:
       return
     later = [i for i in ts.pending if i >= ts.cursor]
     idx = min(later) if later else min(ts.pending)
-    chunk = self.cfg.chunk
+    chunk = ts.chunk
     offset = idx * chunk
-    payload = protocol.data_payload(ts.image.md5, offset,
+    payload = protocol.data_payload(ts.image.md5, idx, chunk,
                                     ts.image.data[offset:offset + chunk])
     if self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data"), payload, 0):
       ts.pending.discard(idx)
       ts.cursor = idx + 1
     # no catching up after a pause: the pace protects the devices' buffers
-    ts.next_send = max(ts.next_send + self.cfg.chunk_interval, now)
+    ts.next_send = max(ts.next_send + ts.chunk_interval, now)
     if ts.next_send <= now:
-      ts.next_send = now + self.cfg.chunk_interval
+      ts.next_send = now + ts.chunk_interval
 
   def _supervise(self, now: float) -> None:
     for (dev_type, client_id), dev in self.devices.items():

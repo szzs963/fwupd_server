@@ -141,7 +141,7 @@ def run(args) -> int:
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
-  core = ServerCore(cfg.server, store, publish, flip_byte=args.flip_byte,
+  core = ServerCore(cfg.server, store, publish, types=cfg.types, flip_byte=args.flip_byte,
                     verify_sig=verify_sig)
   stop = []
   client = make_client(cfg.broker, inbox, core.subscriptions(), stop)

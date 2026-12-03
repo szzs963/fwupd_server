@@ -2,9 +2,9 @@
 
 Starts the server (python -m fwserver) with a separate topic prefix and a
 synthetic image in a temporary store, then plays one device the way
-../szzs_sw_rtum_io/docs/fw_mqtt.md describes it: info -> req -> data
-(CRC and MD5 checked, some chunks dropped on purpose so that they have to
-be requested again) -> verify -> status reboot/run.  Passes if the image
+/media/wrkvol/Projects/fwupd/docs/protokoll.md (p=2) describes it: info -> req
+(window) -> data (CRC and MD5 checked, some chunks dropped on purpose so that they
+have to be requested again) -> verify -> status reboot/run.  Passes if the image
 is complete and the server log reports the update.
 
 The image is synthetic on purpose: a real image carries the broker
@@ -32,9 +32,9 @@ import paho.mqtt.client as mqtt  # noqa: E402
 
 from fwserver import protocol  # noqa: E402
 from fwserver.config import ConfigError, load  # noqa: E402
-from fwserver.crc import crc32_mpeg2  # noqa: E402
 from fwserver.image import check_image, make_test_image  # noqa: E402
 from fwserver.sidecar import render  # noqa: E402
+from fwserver.sign import PUBLIC_KEY_FILE, key_id, public_hex, sign  # noqa: E402
 
 DEV_TYPE = "rtumio"
 VERSION = "0.0.1"
@@ -53,23 +53,33 @@ def parse_args(argv):
   return p.parse_args(argv)
 
 
-def make_store(base: Path, size: int) -> tuple:
+def make_root(base: Path, config: Path, size: int) -> tuple:
+  """A temporary data root: the config.toml linked (not copied: it holds the password),
+  a throwaway Ed25519 key pair, and a store with a synthetic image signed by it."""
+  from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+  root = base / "data"
+  (root / "keys").mkdir(parents=True)
+  (root / "config.toml").symlink_to(config.resolve())
+  key = Ed25519PrivateKey.generate()
+  (root / "keys" / PUBLIC_KEY_FILE).write_text(public_hex(key.public_key()) + "\n")
   data, md5 = make_test_image(length=size, seed=int(time.time()) & 0xFF)
-  vdir = base / DEV_TYPE / VERSION
+  store = base / "store"
+  vdir = store / DEV_TYPE / VERSION
   vdir.mkdir(parents=True)
   (vdir / "e2e_app.bin").write_bytes(data)
   (vdir / "e2e_app.toml").write_text(
     render(DEV_TYPE, VERSION, "e2e_app.bin", len(data), md5, "e2e", "0" * 40,
-           datetime.now(timezone.utc).replace(microsecond=0)), encoding="utf-8")
-  (base / DEV_TYPE / "current").write_text(VERSION + "\n")
-  return data, md5
+           datetime.now(timezone.utc).replace(microsecond=0),
+           key_id=key_id(key.public_key()), sig=sign(key, data)), encoding="utf-8")
+  (store / DEV_TYPE / "current").write_text(VERSION + "\n")
+  return root, store, data, md5
 
 
 class ServerProcess:
-  def __init__(self, args, store: Path, tag: str):
+  def __init__(self, args, root: Path, store: Path, tag: str):
     self.lines = []
     self.proc = subprocess.Popen(
-      [sys.executable, "-B", "-m", "fwserver", "--data", str(args.data), "--store",
+      [sys.executable, "-B", "-m", "fwserver", "--data", str(root), "--store",
        str(store), "--prefix", args.prefix, "--client-id", f"fw_server_e2e-{tag}"],
       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     threading.Thread(target=self._read, daemon=True).start()
@@ -114,7 +124,9 @@ class Device:
     self.md5 = ""
     self.length = self.chunk = self.count = 0
     self.image = None
+    self.progress = self.last_req = 0.0
     self.have = set()
+    self.window = set()
     self.dropped = set()
     self.stats = {"data": 0, "crc_bad": 0, "foreign": 0, "dropped": 0, "dup": 0, "req": 0}
 
@@ -122,20 +134,27 @@ class Device:
     return protocol.topic(self.prefix, DEV_TYPE, name)
 
   def status(self, text: str):
-    text = "st=" + text
+    text = f"p={protocol.VERSION} st=" + text
     self.c.publish(protocol.status_topic(self.prefix, DEV_TYPE, self.client_id),
                    text.encode(), qos=0)
     print(f"  eszkoz | status {text}")
 
   def req(self):
-    bits = bytearray((self.count + 7) // 8)
-    for i in range(self.count):
-      if i not in self.have:
-        bits[i >> 3] |= 1 << (i & 7)
-    self.c.publish(self.t("req"), f"id={self.client_id} md5={self.md5} chunk={self.chunk} "
-                   f"miss={bits.hex()}".encode(), qos=1)
+    """One window from the first missing chunk, at most WIN_BYTES_MAX bytes of bitmap."""
+    first = min(i for i in range(self.count) if i not in self.have)
+    span = min(protocol.WIN_BYTES_MAX * 8, self.count - first)
+    bits = bytearray((span + 7) // 8)
+    self.window = set()
+    for b in range(span):
+      if first + b not in self.have:
+        bits[b >> 3] |= 1 << (b & 7)
+        self.window.add(first + b)
+    self.c.publish(self.t("req"), f"p={protocol.VERSION} id={self.client_id} md5={self.md5} "
+                   f"chunk={self.chunk} from={first} miss={bits.hex()}".encode(), qos=1)
     self.stats["req"] += 1
-    print(f"  eszkoz | req: {self.count - len(self.have)} darab hianyzik")
+    self.last_req = time.monotonic()
+    print(f"  eszkoz | req: from={first}, {len(self.window)} darab az ablakban, "
+          f"{self.count - len(self.have)} hianyzik")
 
   def on_info(self, payload: bytes):
     f = protocol.parse_kv(payload)
@@ -154,15 +173,15 @@ class Device:
 
   def on_data(self, payload: bytes):
     self.stats["data"] += 1
-    md5, offset, length, crc = protocol.DATA_HEADER.unpack_from(payload)
-    body = payload[protocol.DATA_HEADER.size:]
-    if length != len(body) or crc != crc32_mpeg2(body, crc32_mpeg2(payload[:22])):
-      self.stats["crc_bad"] += 1
-      return
-    if md5.hex() != self.md5 or offset % self.chunk or offset + length > self.length:
+    if not payload.startswith(f"p={protocol.VERSION} img={self.md5[:8]} ".encode()):
       self.stats["foreign"] += 1
       return
-    idx = offset // self.chunk
+    try:
+      idx, body = protocol.check_data(payload, self.md5, self.chunk, self.length)
+    except protocol.ProtocolError:
+      self.stats["crc_bad"] += 1
+      return
+    offset = idx * self.chunk
     if self.args.drop and idx % self.args.drop == 0 and idx not in self.dropped:
       self.dropped.add(idx)  # simulated loss, first time only
       self.stats["dropped"] += 1
@@ -170,12 +189,13 @@ class Device:
     if idx in self.have:
       self.stats["dup"] += 1
       return
-    self.image[offset:offset + length] = body
+    self.image[offset:offset + len(body)] = body
     self.have.add(idx)
+    self.progress = time.monotonic()
 
   def run(self, server: ServerProcess) -> bool:
     deadline = time.monotonic() + self.args.timeout
-    next_req = next_dl = 0.0
+    next_dl = 0.0
     while time.monotonic() < deadline:
       try:
         topic, payload = self.inbox.get(timeout=0.2)
@@ -201,15 +221,15 @@ class Device:
           self.state = "done"
           deadline = min(deadline, now + 5.0)
         else:
-          if now >= next_req and next_req:
+          # a new window when this one is complete, or no progress for a while
+          # the device uses 10 s without progress; shorter for the trial
+          if self.window <= self.have or now - max(self.progress, self.last_req) >= 3.0:
             self.req()
           if now >= next_dl:
             got = sum(min(self.chunk, self.length - i * self.chunk) for i in self.have)
             self.status(f"dl md5={self.md5} got={got} len={self.length} "
                         f"miss={self.count - len(self.have)}")
             next_dl = now + 5.0
-          if now >= next_req:
-            next_req = now + 3.0  # the device uses 10 s; shorter for the trial
       if self.state == "done" and server.has("FRISSITVE"):
         return True
     return False
@@ -228,9 +248,9 @@ def main(argv=None) -> int:
     return 1
   tag = str(os.getpid())
   with tempfile.TemporaryDirectory(prefix="fw_e2e.") as tmp:
-    data, md5 = make_store(Path(tmp), args.size)
+    root, store, data, md5 = make_root(Path(tmp), args.data / "config.toml", args.size)
     print(f"fw_e2e: mesterseges kep: {len(data)} B, md5={md5}, elotag: {args.prefix}")
-    server = ServerProcess(args, Path(tmp), tag)
+    server = ServerProcess(args, root, store, tag)
     dev = Device(args, cfg.broker, tag)
     t0 = time.monotonic()
     try:
