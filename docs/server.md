@@ -18,6 +18,12 @@ Próbához, egy futó szerver mellett: `--store DIR` (más firmware-tár), `--pr
 (más topic-előtag), `--client-id ID` (más MQTT-azonosító); ezek felülírják a
 `config.toml`-et. Ezeket használja a `tools/fw_e2e.py`.
 
+**Aláírás** (D-005): ha az adatgyökérben van `keys/fw_ed25519_public.hex` (a nyilvános
+kulcs, 64 kisbetűs hexa), a szerver minden képet betöltéskor ellenőriz, és aláíratlan vagy
+rossz aláírású képet nem jelent be (a napló megmondja, miért). Az aláírást az `info`
+`sig=` mezőjében küldi. Kulcsfájl nélkül nem ellenőriz; az induláskor a napló jelzi,
+melyik eset áll fenn. Hibás kulcsfájlnál a szerver nem indul (kilépési kód 1).
+
 Az eszköz MD5-ellenőrzésének próbájához: `--flip-byte OFFSET` (decimális vagy `0x…`) a
 küldött kép adott bájtját átbillenti (XOR 0xFF), a bejelentett MD5 és a darabok MD5-je
 az eredeti marad, a darab-CRC az átbillentett adatból számolódik. Az eszköznek a letöltés

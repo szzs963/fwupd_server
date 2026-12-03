@@ -50,8 +50,11 @@ def n_chunks(length: int, chunk: int) -> int:
   return (length + chunk - 1) // chunk
 
 
-def info_payload(version: str, md5: str, length: int, chunk: int) -> bytes:
-  return f"v={version} md5={md5} len={length} chunk={chunk}".encode("ascii")
+def info_payload(version: str, md5: str, length: int, chunk: int, sig: str = "") -> bytes:
+  text = f"v={version} md5={md5} len={length} chunk={chunk}"
+  if sig:
+    text += f" sig={sig}"  # 2nd phase, Ed25519 (DECISIONS.md D-005)
+  return text.encode("ascii")
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,10 @@ VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 MD5_RE = re.compile(r"[0-9a-f]{32}")
+# [signature] (DECISIONS.md D-005): pure Ed25519 over the whole image file
+SIG_ALG = "ed25519"
+SIG_RE = re.compile(r"[0-9a-f]{128}")
+KEY_ID_RE = re.compile(r"[0-9a-f]{16}")
 
 
 class SidecarError(Exception):
@@ -49,10 +53,23 @@ def check_fields(dev_type: str, version: str, project: str, commit: str,
 
 
 def render(dev_type: str, version: str, file_name: str, length: int,
-           md5: str, project: str, commit: str, released: datetime) -> str:
-  """Return the sidecar text.  All values must be checked already."""
+           md5: str, project: str, commit: str, released: datetime,
+           key_id: str = "", sig: str = "") -> str:
+  """Return the sidecar text.  All values must be checked already.
+
+  Without sig the [signature] table is left out (unsigned image).
+  """
   if not NAME_RE.fullmatch(file_name) or not MD5_RE.fullmatch(md5):
     raise SidecarError(f"ervenytelen fajlnev vagy MD5: {file_name!r}, {md5!r}")
+  if sig and (not SIG_RE.fullmatch(sig) or not KEY_ID_RE.fullmatch(key_id)):
+    raise SidecarError("ervenytelen alairas vagy kulcsazonosito")
+  signature = (
+    "\n"
+    "[signature]\n"
+    f'alg = "{SIG_ALG}"\n'
+    f'key = "{key_id}"\n'
+    f'sig = "{sig}"\n'
+  ) if sig else ""
   return (
     f"format  = {FORMAT}\n"
     "\n"
@@ -67,6 +84,7 @@ def render(dev_type: str, version: str, file_name: str, length: int,
     f'project  = "{project}"\n'
     f'commit   = "{commit}"\n'
     f"released = {released.isoformat()}\n"
+    + signature
   )
 
 
@@ -90,6 +108,11 @@ def load(toml_path: Path) -> dict:
     length, md5 = fw["len"], fw["md5"]
     check_fields(dev_type, version, src["project"], src["commit"],
                  src["released"])
+    if "signature" in sc:
+      s = sc["signature"]
+      if (s["alg"] != SIG_ALG or not KEY_ID_RE.fullmatch(s["key"])
+          or not SIG_RE.fullmatch(s["sig"])):
+        raise SidecarError("hibas [signature]: alg/key/sig")
   except (KeyError, TypeError, AttributeError) as e:
     raise SidecarError(f"{toml_path}: hianyzo vagy hibas mezo: {e}") from e
   except SidecarError as e:

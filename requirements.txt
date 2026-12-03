@@ -1,1 +1,2 @@
 paho-mqtt>=2.2,<3
+cryptography>=41

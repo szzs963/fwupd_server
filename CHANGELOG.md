@@ -25,6 +25,12 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 - `fwserver`: `--flip-byte OFFSET` próbakapcsoló: a küldött kép egy bájtját átbillenti, a
   bejelentett MD5 marad, így az eszköz MD5-ellenőrzése kipróbálható (*docs/server.md*).
   - alapértéke ki; nélküle a működés változatlan
+- Ed25519-aláírás (2. fázis, DECISIONS.md D-005; az eszközoldal: rtum_io D-009).
+  - `tools/fw_pack.py --key <titkos.pem>`: aláírja a képet, a kísérőfájl új `[signature]`
+    táblájába írja (*docs/firmware_tar.md*); nélküle aláíratlan kép készül, mint eddig
+  - a szerver, ha az adatgyökérben van `keys/fw_ed25519_public.hex`, aláíratlan vagy rossz
+    aláírású képet nem jelent be; az `info` új `sig=` mezőt kap (*docs/server.md*)
+  - kulcsfájl nélkül a szerver működése változatlan
 
 ### Changed
 
@@ -37,6 +43,8 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 ### Security
 
 ### Dependencies
+
+- cryptography (pyca) >= 41: új függőség, a `fw_pack`-nek és a szervernek is.
 
 ### Verification
 

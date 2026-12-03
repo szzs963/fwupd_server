@@ -56,8 +56,11 @@ class Device:
 
 class ServerCore:
   def __init__(self, cfg: ServerConfig, store: Path, publish: Publish,
-               dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None):
+               dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None,
+               verify_sig: Callable[[bytes, str], None] | None = None):
     self.cfg = cfg
+    # checks the image signature; None: unsigned images are announced too
+    self.verify_sig = verify_sig
     # test only: invert this byte of the sent data, the announced md5 stays the original,
     # so the device must reject the image (bad why=md5)
     self.flip_byte = flip_byte
@@ -109,7 +112,7 @@ class ServerCore:
     if ts.image is not None and ts.image.version == version:
       return
     try:
-      image = load_image(self.store, ts.dev_type, version)
+      image = load_image(self.store, ts.dev_type, version, self.verify_sig)
     except (StoreError, OSError) as e:
       self._drop_image(ts)
       self._set_problem(ts, str(e))
@@ -224,7 +227,7 @@ class ServerCore:
           img = ts.image
           if not self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
                               protocol.info_payload(img.version, img.md5, len(img.data),
-                                                    self.cfg.chunk), 0):
+                                                    self.cfg.chunk, img.sig), 0):
             # not connected (e.g. at start): do not wait a whole period
             ts.next_info = now + INFO_RETRY
       self._send(ts, now)

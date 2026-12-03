@@ -25,6 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fwserver.image import ImageError, check_image  # noqa: E402
 from fwserver.sidecar import (DEVICE_TYPES, SidecarError,  # noqa: E402
                               check_fields, load, render)
+from fwserver.sign import (SignError, key_id, load_private, sign,  # noqa: E402
+                           verify)
 
 
 class PackError(Exception):
@@ -65,6 +67,9 @@ def parse_args(argv):
   p.add_argument("--no-tag-check", action="store_true",
                  help="ne ellenorizze, hogy a commiton van-e vX.Y.Z tag, "
                       "es hogy tiszta-e a checkout (csak probahoz)")
+  p.add_argument("--key", type=Path,
+                 help="Ed25519 titkos kulcs (PKCS8 PEM); megadva a kepet alairja "
+                      "(DECISIONS.md D-005), nelkule alairatlan kep keszul")
   return p.parse_args(argv)
 
 
@@ -106,6 +111,17 @@ def pack(a) -> Path:
   except ImageError as e:
     raise PackError(f"{a.bin}: {e}") from e
 
+  key, sig = "", ""
+  if a.key is not None:
+    try:
+      private = load_private(a.key)
+      sig = sign(private, data)
+      # check the signature with the public half, the way the server will
+      verify(private.public_key(), data, sig)
+    except SignError as e:
+      raise PackError(str(e)) from e
+    key = key_id(private.public_key())
+
   if not a.out.is_dir():
     raise PackError(f"a firmware-tar nem letezik: {a.out}")
   type_dir = a.out / a.dev_type
@@ -116,7 +132,7 @@ def pack(a) -> Path:
 
   file_name = a.bin.name
   text = render(a.dev_type, a.version, file_name, info.prg_length, info.md5,
-                **fields)
+                key_id=key, sig=sig, **fields)
   # Build <tmp>/<type>/<version> next to the final directory, check it
   # the way the server will, then rename it into place: the store never
   # holds a half written or unchecked version directory.
@@ -144,7 +160,8 @@ def main(argv=None) -> int:
   except (PackError, SidecarError) as e:
     print(f"fw_pack: hiba: {e}", file=sys.stderr)
     return 1
-  print(f"fw_pack: kesz: {final}")
+  print(f"fw_pack: kesz: {final}"
+        + (" (alairva)" if a.key is not None else " (ALAIRATLAN)"))
   print(f"  A bejelenteshez: echo {a.version} > {final.parent / 'current'}")
   return 0
 

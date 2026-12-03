@@ -17,6 +17,7 @@ class Image:
   version: str
   md5: str
   data: bytes
+  sig: str = ""  # hex Ed25519 signature, "" if unsigned
 
 
 def current_version(store: Path, dev_type: str) -> str | None:
@@ -34,7 +35,12 @@ def current_version(store: Path, dev_type: str) -> str | None:
   return lines[0]
 
 
-def load_image(store: Path, dev_type: str, version: str) -> Image:
+def load_image(store: Path, dev_type: str, version: str, verify_sig=None) -> Image:
+  """Load and check <type>/<version>.
+
+  verify_sig(data, sig) raises on a bad signature; when it is given, an
+  unsigned image is refused too (DECISIONS.md D-005).
+  """
   vdir = store / dev_type / version
   tomls = sorted(vdir.glob("*.toml"))
   if len(tomls) != 1:
@@ -52,4 +58,12 @@ def load_image(store: Path, dev_type: str, version: str) -> Image:
     raise StoreError(f"{vdir}: {e}") from e
   if info.md5 != fw["md5"]:
     raise StoreError(f"{vdir}: a kep betoltes kozben megvaltozott")
-  return Image(dev_type, fw["version"], fw["md5"], data)
+  sig = sc.get("signature", {}).get("sig", "")
+  if verify_sig is not None:
+    if not sig:
+      raise StoreError(f"{vdir}: a kep nincs alairva")
+    try:
+      verify_sig(data, sig)
+    except ValueError as e:
+      raise StoreError(f"{vdir}: {e}") from e
+  return Image(dev_type, fw["version"], fw["md5"], data, sig)

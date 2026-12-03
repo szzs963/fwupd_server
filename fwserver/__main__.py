@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .config import ConfigError, load
 from .core import ServerCore
+from .sign import PUBLIC_KEY_FILE, SignError, load_public, verify
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
 log = logging.getLogger("fwserver")
@@ -118,7 +119,18 @@ def run(args) -> int:
     cfg = dataclasses.replace(cfg, broker=dataclasses.replace(cfg.broker,
                                                              client_id=args.client_id))
   store = (args.store or data / "firmware").resolve()
+  # with a public key every image must be signed (DECISIONS.md D-005)
+  key_path = data / "keys" / PUBLIC_KEY_FILE
+  verify_sig = None
+  if key_path.exists():
+    try:
+      key = load_public(key_path)
+    except SignError as e:
+      print(f"fwserver: hiba: {e}", file=sys.stderr)
+      return 1
+    verify_sig = lambda d, s: verify(key, d, s)  # noqa: E731
   setup_logging(data, args.debug)
+  log.info("alairas-ellenorzes: %s", key_path if verify_sig else "nincs (nincs nyilvanos kulcs)")
 
   inbox = queue.Queue()
   holder = {}
@@ -129,7 +141,8 @@ def run(args) -> int:
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
-  core = ServerCore(cfg.server, store, publish, flip_byte=args.flip_byte)
+  core = ServerCore(cfg.server, store, publish, flip_byte=args.flip_byte,
+                    verify_sig=verify_sig)
   stop = []
   client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
   holder["client"] = client

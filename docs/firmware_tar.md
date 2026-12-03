@@ -63,8 +63,11 @@ protokoll, amelyen a képeket kiküldi: `../szzs_sw_rtum_io/docs/fw_mqtt.md`.
   Az MD5-öt ugyanazzal a kóddal számolja (`fwserver/image.py`, a mysc
   `bootloader.c` szerint), amellyel a szerver betöltéskor ellenőriz. A könyvtárat
   egy ideiglenes helyen rakja össze, a szerver módján ellenőrzi, és csak utána
-  nevezi át a helyére. A `current`-hez nem nyúl. A 2. fázisban az aláírás is itt
-  készül.
+  nevezi át a helyére. A `current`-hez nem nyúl.
+
+  `--key <titkos.pem>` (PKCS8 PEM, Ed25519): a képet aláírja, a nyilvános felével
+  ellenőrzi, és a kísérőfájl `[signature]` táblájába írja (D-005). Nélküle aláíratlan
+  kép készül; a kimenet jelzi, melyik. A kulcs tartalmát nem írja ki.
 
 ## A bejelentett verzió: `current`
 
@@ -94,11 +97,10 @@ project  = "szzs_sw_rtum_io"
 commit   = "<teljes hash>"
 released = 2026-12-02T14:45:00+01:00
 
-# 2. fázis
-# [signature]
-# alg = "ed25519"
-# key = "<kulcsazonosító>"
-# sig = "<128 hexa>"
+[signature]          # csak aláírt képnél
+alg = "ed25519"
+key = "<a nyilvános kulcs első 8 bájtja, 16 hexa>"
+sig = "<128 hexa>"
 ```
 
 | Mező | Jelentés | A szerver |
@@ -110,7 +112,7 @@ released = 2026-12-02T14:45:00+01:00
 | `firmware.len` | a kép hossza (= a táblabeli programhossz) | újraszámolja és összeveti |
 | `firmware.md5` | az eszközoldali azonosító: a táblabeli MD5 szabványos alakja (fw_mqtt.md), **nem** a fájl `md5sum`-ja | újraszámolja és összeveti |
 | `source.*` | eredet: projekt, a kiadási commit teljes hash-e, ideje (eltolással, pl. `+01:00`, mert a szerver több gépen fut) | csak naplózza |
-| `signature.*` | 2. fázis: algoritmus, kulcsazonosító (kulcscseréhez), aláírás | a 2. fázisban rögzül |
+| `signature.*` | Ed25519-aláírás (pure, RFC 8032) a teljes képfájlra; `key`: kulcsazonosító kulcscseréhez | a formát ellenőrzi; ha van nyilvános kulcsa, az aláírást is, és aláíratlan képet nem jelent be; a `sig` az `info` `sig=` mezője |
 
 Bármely eltérésnél a szerver az adott képet nem jelenti be, és naplózza az okát.
 

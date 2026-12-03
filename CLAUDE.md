@@ -14,7 +14,7 @@
   az üzenetformátumot ott tervezik a felhasználóval; itt csak átvesszük, nem
   találjuk ki külön.
 - **Titok soha nem kerül gitbe:** a bróker belépési adatai, a jelszavak, az
-  Ed25519 titkos kulcs (az csak a kiadó gépen él). A tartalmukat ne írd ki
+  Ed25519 titkos kulcs (a köteten, a `../fw_keys/` alatt, D-005). A tartalmukat ne írd ki
   (konzolra, jegyzetbe, üzenetbe). Firmware-bináris sem kerül gitbe.
 - **Minden gépfüggő adat az adatgyökérben** (`data/`, D-003): útvonal, bróker-adat,
   jelszó nem kerülhet a kódba vagy a gitbe. A `data/` tartalmát (`config.toml`,

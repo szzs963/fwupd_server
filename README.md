@@ -12,7 +12,7 @@ A tervezett működés (a protokoll még alakul):
 - a szerver a firmware-t darabolva (offset + MD5 a darabokban) körbe-körbe küldi,
   amíg kérés érkezik;
 - az eszközök eszközönként saját topicon jelentik, hol tartanak;
-- később Ed25519-aláírás kerül a képre (a titkos kulcs csak a kiadó gépen van,
+- Ed25519-aláírás kerül a képre (a titkos kulcs a köteten, a fw_keys/ alatt, D-005;
   gitben soha).
 
 A protokollt az eszközoldal tervezi: `../szzs_sw_rtum_io/docs/`. A topicnevek még
@@ -41,7 +41,7 @@ szerkezettel; alapértelmezésben a repó `data/` könyvtára, máshol a `--data
 <adatgyökér>/
 ├── config.toml   # bróker (cím, port, felhasználó, jelszó), küldési beállítások
 ├── firmware/     # a firmware-tár (docs/firmware_tar.md)
-├── keys/         # 2. fázis: Ed25519
+├── keys/         # fw_ed25519_public.hex: a nyilvános kulcs (D-005)
 └── log/          # a frissítések naplója
 ```
 
@@ -50,8 +50,9 @@ tartalmát nem írjuk ki.
 
 ## Futtatás
 
-Python 3.11 vagy újabb (`tomllib`). A `fw_pack` és a tesztek csak a szabványos
-könyvtárat használják (a `fw_pack` a `git`-et is hívja); a szervernek a paho-mqtt kell
+Python 3.11 vagy újabb (`tomllib`). A `fw_pack`, a tesztek és a szerver is a pyca
+`cryptography`-t használja az Ed25519-aláíráshoz (D-005; a rendszer `python3-cryptography`
+csomagja is jó), a `fw_pack` a `git`-et is hívja; a szervernek a paho-mqtt is kell
 (`requirements.txt`, DECISIONS.md D-004). A kötet noexec, ezért a virtuális környezet a
 `$HOME` alatt van; gépenként egyszer (a végleges gépen a kihelyezés előtt, internet
 mellett):
@@ -74,7 +75,8 @@ checkoutjából; részletek: `docs/firmware_tar.md`):
 
 ```sh
 python3 -B <fw_server>/tools/fw_pack.py --type rtumio --version 0.1.0 \
-    --bin build/bin/rtum_io_app.bin --out <fw_server>/data/firmware
+    --bin build/bin/rtum_io_app.bin --out <fw_server>/data/firmware \
+    --key /media/wrkvol/Projects/satrax/MasterGoodProject/fw_keys/fw_ed25519_private.pem
 ```
 
 A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current`).
@@ -92,6 +94,8 @@ szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).
 ## Függőségek
 
 - paho-mqtt 2.x (`requirements.txt`; a 2.2.0-val kipróbálva).
+- cryptography (pyca; `requirements.txt`; a 41.0.7-tel és az 51.0.0-val kipróbálva), az
+  Ed25519-aláíráshoz (D-005).
 - Az eszközök firmware-projektjei (a firmware-képek forrásai és a protokoll
   eszközoldala): `../szzs_sw_rtum_io`, `../szzs_sw_rtum_switch`,
   `../szzs_sw_rtuc_slave`; RTUC_MASTER: még nincs megnevezve.

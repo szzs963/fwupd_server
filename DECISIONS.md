@@ -127,3 +127,38 @@ környezetbe telepítve (`~/.venvs/szzs_sw_fw_server`). A szerver logikája
 **Következmények:** Gépenként egyszer létre kell hozni a környezetet (`README.md`).
 A paho 3.x-re váltás külön döntés (a `requirements.txt` felső határa).
 
+
+## D-005: Ed25519-aláírás: a `fw_pack` ír alá, a szerver ellenőriz; a titkos kulcs a köteten (2026-12-03)
+
+**Állapot:** elfogadva
+
+**Helyzet:** A 2. fázisban az eszköz (rtum_io `f01622e`, az ottani D-009) csak aláírt
+képet fogad el: pure Ed25519 (RFC 8032) a teljes képfájlra, előzetes hash nélkül; az
+`info`-ban `sig=<128 hexa>`. Aláírás nélküli bejelentésre `bad why=sig`. A kulcspárt az
+eszközoldal hozta létre a `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_keys/`
+alatt (titkos: PKCS8 PEM, 0600; nyilvános: 64 hexa).
+
+**Döntés:**
+- A `fw_pack --key <titkos.pem>` aláírja a képet, a nyilvános felével ellenőrzi, és a
+  kísérőfájl `[signature]` táblájába írja (`alg`, `key` = a nyilvános kulcs első 8 bájtja,
+  `sig`). `--key` nélkül aláíratlan kép készül (az aláírást még nem ellenőrző eszközökhöz).
+- A szerver, ha az adatgyökérben van `keys/fw_ed25519_public.hex`, minden képet
+  betöltéskor ellenőriz: aláíratlan vagy rossz aláírású képet nem jelent be. Kulcs nélkül
+  az 1. fázis szerint működik; a meglévő aláírást akkor is továbbadja.
+- Könyvtár: pyca `cryptography` (a `requirements.txt`-ben; a `fw_pack`-nek és a
+  teszteknek is kell).
+- **A titkos kulcs a köteten marad** (a felhasználó döntése), a projekt eredeti szabálya
+  (CLAUDE.md: „csak a kiadó gépen él”) ellenére.
+
+**Indoklás és elvetett lehetőségek:**
+- Titkos kulcs a kiadó gép `$HOME`-jában: biztonságosabb (nem kerül a NAS-mentésbe és
+  minden gépre), de a kiadás bármelyik gépről történhet, és a felhasználó a kényelmet
+  választotta.
+- Saját, tisztán Python Ed25519: nincs külső függőség, de saját kriptókód kellene; a
+  `cryptography` bevált, és a rendszeren már megvan.
+- Aláírás a szerverben (betöltéskor): akkor a titkos kulcsnak a szerver gépén kellene
+  lennie; így csak a nyilvános kell oda.
+
+**Következmények:** A titkos kulcs minden gépen és a NAS-mentésben is ott van: aki a
+kötethez vagy a mentéshez hozzáfér, aláírhat. Kulcscserekor a `key` mező mutatja, melyik
+kulccsal készült egy kép. A `fw_pack` a kiadó gépen is a `cryptography`-t igényli.
