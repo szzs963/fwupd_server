@@ -223,6 +223,19 @@ class CoreTest(unittest.TestCase):
     self.assertEqual(bytes(image), self.data)
     self.assertEqual(len(chunks[-1][2]), 5000 - 9 * 512)
 
+  def test_flip_byte(self):
+    self.core = ServerCore(self.cfg, self.store, self.net.publish, dev_types=("rtumio",),
+                           flip_byte=0x800)
+    with self.assertLogs("fwserver", "WARNING"):
+      self.core.tick(0.0)
+    self.assertEqual(self.net.take("info"), [protocol.info_payload("0.1.0", self.md5, 5000, 512)])
+    self.req([4], now=0.1)
+    self.run_for(0.1, 1.0)
+    md5, offset, data = check_data(self.net.take("data")[0])  # the chunk crc is valid
+    self.assertEqual((md5, offset), (self.md5, 0x800))
+    self.assertEqual(data[0], self.data[0x800] ^ 0xFF)
+    self.assertEqual(data[1:], self.data[0x801:0xA00])
+
   def test_pace(self):
     self.core.tick(0.0)
     self.req(range(10), now=0.0)

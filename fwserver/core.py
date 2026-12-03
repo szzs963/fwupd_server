@@ -11,7 +11,7 @@ Several server instances on one type branch are not guarded against (D-003).
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -56,8 +56,11 @@ class Device:
 
 class ServerCore:
   def __init__(self, cfg: ServerConfig, store: Path, publish: Publish,
-               dev_types=tuple(DEVICE_TYPES)):
+               dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None):
     self.cfg = cfg
+    # test only: invert this byte of the sent data, the announced md5 stays the original,
+    # so the device must reject the image (bad why=md5)
+    self.flip_byte = flip_byte
     self.store = store
     self.publish = publish
     self.types = {t: TypeState(t) for t in dev_types}
@@ -111,6 +114,12 @@ class ServerCore:
       self._drop_image(ts)
       self._set_problem(ts, str(e))
       return
+    if self.flip_byte is not None and self.flip_byte < len(image.data):
+      data = bytearray(image.data)
+      data[self.flip_byte] ^= 0xFF
+      image = replace(image, data=bytes(data))
+      log.warning("%s: PROBA: a kuldott adat %#x. bajtja atbillentve, a bejelentett md5 "
+                  "az eredeti", ts.dev_type, self.flip_byte)
     self._drop_image(ts)
     ts.image = image
     ts.cursor = 0

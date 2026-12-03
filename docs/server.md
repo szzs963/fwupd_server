@@ -18,6 +18,12 @@ Próbához, egy futó szerver mellett: `--store DIR` (más firmware-tár), `--pr
 (más topic-előtag), `--client-id ID` (más MQTT-azonosító); ezek felülírják a
 `config.toml`-et. Ezeket használja a `tools/fw_e2e.py`.
 
+Az eszköz MD5-ellenőrzésének próbájához: `--flip-byte OFFSET` (decimális vagy `0x…`) a
+küldött kép adott bájtját átbillenti (XOR 0xFF), a bejelentett MD5 és a darabok MD5-je
+az eredeti marad, a darab-CRC az átbillentett adatból számolódik. Az eszköznek a letöltés
+végén el kell vetnie a képet (`bad why=md5`). A napló minden képbetöltéskor
+figyelmeztet rá. Éles szerveren nem használható; alapértéke: ki.
+
 Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vagy a
 `config.toml` hiányzik vagy hibás.
 

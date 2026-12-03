@@ -22,6 +22,9 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 - `tools/fw_e2e.py`: a szerver próbája a valódi brókeren, eszköz nélkül (külön
   topic-előtaggal, mesterséges képpel); ehhez a szerver `--store`, `--prefix`,
   `--client-id` kapcsolót kapott (*docs/server.md*).
+- `fwserver`: `--flip-byte OFFSET` próbakapcsoló: a küldött kép egy bájtját átbillenti, a
+  bejelentett MD5 marad, így az eszköz MD5-ellenőrzése kipróbálható (*docs/server.md*).
+  - alapértéke ki; nélküle a működés változatlan
 
 ### Changed
 

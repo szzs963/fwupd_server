@@ -32,6 +32,9 @@ def parse_args(argv):
   p.add_argument("--store", type=Path, help="firmware-tar (alapertek: <adatgyoker>/firmware)")
   p.add_argument("--prefix", help="topic-elotag (felulirja a config.toml-et)")
   p.add_argument("--client-id", help="MQTT kliensazonosito (felulirja a config.toml-et)")
+  p.add_argument("--flip-byte", type=lambda v: int(v, 0), metavar="OFFSET",
+                 help="csak proba: a kuldott kep e bajtjat atbillenti, a bejelentett md5 "
+                 "az eredeti marad (az eszkoznek el kell vetnie)")
   return p.parse_args(argv)
 
 
@@ -126,7 +129,7 @@ def run(args) -> int:
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
-  core = ServerCore(cfg.server, store, publish)
+  core = ServerCore(cfg.server, store, publish, flip_byte=args.flip_byte)
   stop = []
   client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
   holder["client"] = client
