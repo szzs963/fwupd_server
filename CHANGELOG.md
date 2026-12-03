@@ -53,6 +53,9 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 - `fwserver`: képváltáskor (a `current` átírása után) a napló WARNING szintű „a bejelentes
   leall” sort írt, pedig a szerver csak az új képre váltott; most INFO szintű
   „kepvaltas: <régi> -> <új>” sor jelzi.
+- `fwserver`: nagy ablaknál (pl. 512 darab 32-es chunkkal) a napló „kuldes vege” sort írt,
+  amint az ablak utolsó darabja kiment, majd rögtön „kuldes indul”-t; az `idle_timeout` most
+  az utolsó kiküldött darabtól is számol.
 
 ### Security
 
@@ -69,7 +72,10 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   mesterséges kép, 8 szándékosan eldobott darab újrakérve
   (*docs/notes/2026-12-02-e2e-proba.md*). Valódi eszközön még nem.
 - p=2 (2026-12-03): `tools/fw_e2e.py` a pad-brókeren sikeres (20000 B, 512-es chunk, 8
-  eldobott darab újrakérve, 13,6 s); valódi eszközön még nem.
+  eldobott darab újrakérve, 13,6 s).
+- p=2 a padon a rtum_io-val (d11905a, fwupd 839ca47), 2026-12-03: chunk 1024, chunk 32
+  WAN-megszakítással és folytatással, idegen kulcs (`why=sig`) — mind sikeres
+  (*docs/notes/2026-12-03-p2-padproba.md*).
 - `fw_pack`: egységtesztek (`tests/`); a 2026-12-02 17:08-as `rtum_io_app.bin`-en
   (76448 B) próbacsomagolás `--no-tag-check`-kel, az MD5 (`afd07acf…0a45`) egyezik a
   független számítással és a táblabelivel.

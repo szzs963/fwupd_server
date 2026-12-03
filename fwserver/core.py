@@ -42,6 +42,7 @@ class TypeState:
   next_info: float = 0.0
   next_send: float = 0.0
   last_req: float | None = None
+  emptied: float | None = None    # when the last pending chunk went out
   serving: bool = False
 
 
@@ -250,10 +251,14 @@ class ServerCore:
             # not connected (e.g. at start): do not wait a whole period
             ts.next_info = now + INFO_RETRY
       self._send(ts, now)
-      if (ts.serving and not ts.pending and ts.last_req is not None
-          and now - ts.last_req >= self.cfg.idle_timeout):
-        ts.serving = False
-        log.info("%s: kuldes vege (%.0f s ota nincs req)", ts.dev_type, now - ts.last_req)
+      # idle counts from the later of the last req and the last chunk sent: sending a
+      # big window can take longer than idle_timeout, and the device asks again only
+      # after the window is complete
+      if ts.serving and not ts.pending and ts.last_req is not None:
+        idle_since = max(ts.last_req, ts.emptied or 0.0)
+        if now - idle_since >= self.cfg.idle_timeout:
+          ts.serving = False
+          log.info("%s: kuldes vege (%.0f s ota nincs req)", ts.dev_type, now - idle_since)
     self._supervise(now)
 
   def _send(self, ts: TypeState, now: float) -> None:
@@ -268,6 +273,8 @@ class ServerCore:
     if self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data"), payload, 0):
       ts.pending.discard(idx)
       ts.cursor = idx + 1
+      if not ts.pending:
+        ts.emptied = now
     # no catching up after a pause: the pace protects the devices' buffers
     ts.next_send = max(ts.next_send + ts.chunk_interval, now)
     if ts.next_send <= now:

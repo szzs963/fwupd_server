@@ -334,6 +334,17 @@ class CoreTest(unittest.TestCase):
     self.assertTrue(any("kuldes vege" in m for m in cm.output))
     self.assertFalse(self.core.types["rtumio"].serving)
 
+  def test_serving_ends_after_last_chunk(self):
+    self.core = ServerCore(ServerConfig(chunk_interval=5.0), self.store, self.net.publish,
+                           dev_types=("rtumio",))
+    self.core.tick(0.0)
+    self.req(range(10), now=0.0)  # 10 chunks: the last goes out at 45 s
+    self.run_for(0.0, 70.0, step=0.5)
+    self.assertTrue(self.core.types["rtumio"].serving)  # 30 s after the req, but not idle
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.run_for(70.0, 10.0, step=0.5)
+    self.assertTrue(any("kuldes vege (30 s" in m for m in cm.output))
+
   def test_current_changes(self):
     self.core.tick(0.0)
     self.req([0, 1, 2], now=0.0)
