@@ -31,7 +31,9 @@ DEVICE_TYPES = {
 RELEASE_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _IDENTS = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
 VERSION_RE = re.compile(RELEASE_RE.pattern + rf"(?:-{_IDENTS})?(?:\+{_IDENTS})?")
-VERSION_MAX = 64
+# the device stores 'info' v= in a fixed buffer: fwupd fwupdVER_MAX = 47 chars
+# (fwupd 04587cd; 23 up to fwupd 0.2.0), DECISIONS.md D-008
+VERSION_MAX = 47
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 MD5_RE = re.compile(r"[0-9a-f]{32}")

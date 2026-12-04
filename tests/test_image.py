@@ -134,6 +134,13 @@ class FwPackTest(unittest.TestCase):
       r = self.run_pack("--no-tag-check", version=bad)
       self.assertNotEqual(r.returncode, 0, bad)
       self.assertIn("SemVer", r.stderr)
+    longest = "1.0.0-" + "a" * 41
+    self.assertEqual(len(longest), 47)
+    r = self.run_pack("--no-tag-check", version=longest)
+    self.assertEqual(r.returncode, 0, r.stderr)
+    r = self.run_pack("--no-tag-check", version=longest + "a")
+    self.assertNotEqual(r.returncode, 0)
+    self.assertIn("SemVer", r.stderr)
 
   def test_bad_image_rejected(self):
     self.bin.write_bytes(self.data + b"\0")

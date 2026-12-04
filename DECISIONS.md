@@ -189,7 +189,7 @@ olvassa be.
 
 ## D-007: Fejlesztői verzió a firmware-tárban: SemVer, csak próbához (2026-12-04)
 
-**Állapot:** elfogadva
+**Állapot:** elfogadva; a hosszkorlátot leváltja: D-008
 
 **Helyzet:** a fejlesztés közbeni firmware-képek verziója `0.0.2-dev+unknown` alakú
 (előzetes kiadási és buildjelölés). A `fw_pack` és a szerver csak `X.Y.Z`-t fogadott el,
@@ -209,3 +209,26 @@ verziót mutat, mint ma); tetszőleges szöveg (útvonal- és protokollhiba lehe
 **Következmények:** a verziót továbbra is kézzel adjuk meg a `fw_pack`-nek, ezért eltérhet
 a képben lévőtől (TODO.md).
 
+
+## D-008: A verzió legfeljebb 47 karakter, az eszköz `v=` korlátja (2026-12-04)
+
+**Állapot:** elfogadva
+
+**Helyzet:** a D-007 64 karakteres verziót engedett. Az eszköz (fwupd) az `info` `v=`
+mezőjét rögzített pufferbe teszi; ha a verzió nem fér el, az egész `info`-t elutasítja
+(`infoerr`), status és req nem jön. Az ethwan padpróbán egy 26 karakteres verzió így akadt
+el (`docs/notes/2026-12-04-ethwan-padproba.md`). A fwupd `04587cd` a korlátot 23-ról 47-re
+emelte (`fwupdVER_MAX`, protokoll.md „info”), és a fwupd meg a sw_wan munkamenete kérte,
+hogy a `fw_pack` ehhez igazodjon.
+
+**Döntés:** a verzió legfeljebb 47 karakter (`VERSION_MAX`, *fwserver/sidecar.py*). A
+`fw_pack` a hosszabbat nem csomagolja, a szerver a tárban talált hosszabbat nem jelenti be.
+
+**Indoklás és elvetett lehetőségek:** a hibát csomagoláskor jobb látni, mint a padon, ahol
+csak a néma `infoerr` mutatja. Elvetve: a 64 megtartása (olyan képet enged a tárba, amelyet
+egyetlen eszköz sem fogad el); a 23 (a 0.2.0-ig érvényes korlát; a fejlesztői verziók
+jellemzően 25–30 karakteresek, és a régi fwupd-s eszközök kifutnak).
+
+**Következmények:** a fwupd 0.2.0-ig fordult eszközök (a 2026-12-04-i padképek) 23
+karakternél hosszabb verziót most is elutasítanak; ezekhez próbán rövidebb verzió kell. Ha
+a fwupd a korlátot változtatja, a `VERSION_MAX`-ot vele együtt kell módosítani.

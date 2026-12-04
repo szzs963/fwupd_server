@@ -51,7 +51,7 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
   | `--no-tag-check` | a tag- és tisztaság-ellenőrzés kikapcsolása, csak próbához | |
 
   A `fw_pack` megtagadja a csomagolást, ha:
-  - a verzió nem SemVer-alakú (legfeljebb 64 karakter), vagy fejlesztői verzió (`-…`,
+  - a verzió nem SemVer-alakú (legfeljebb 47 karakter: ennyit tárol az eszköz az `info` `v=` mezőjéből, D-008), vagy fejlesztői verzió (`-…`,
     `+…`) `--no-tag-check` nélkül: a kiadás mindig tiszta `X.Y.Z` (D-007);
   - a commiton nincs `vX.Y.Z` tag, a repó `HEAD`-je nem a kiadási commit, vagy a
     munkakönyvtárban commitolatlan változás van (a kép nem a tagből fordult). Ez
