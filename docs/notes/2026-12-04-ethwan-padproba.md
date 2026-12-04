@@ -1,0 +1,36 @@
+# Padpróba: ethwan (WAN-kártya) frissítése a gazdán át (2026-12-04)
+
+**Cél:** az `ethwan` típus (`bd9816f`) első próbája: a WAN-kártya p=2 frissítése a gazda
+(rtum_io, közvetítő kép) MQTT-jén át, `reboot` status nélkül.
+
+**Összeállítás:** R9 pad, a pad-bróker (192.168.48.20:1883, a `data/pad/config.toml`
+belépésével). Eszközazonosító `192.168.48.71`, a kártya `hw=MG-WQA0AAlQR0JSNTcg`. Szerver:
+develop `bd9816f`, `data/pad`; a `rtumio/current` a próbára `current.off`-ra félretéve
+(csak az ethwan frissüljön). Kép: szzs_sw_eth_ksz8863_wan `build_pad_fwB`, A = own
+`e423b711…` (SWD), B = 1.3.2-dev.5+gd3f182a.dirty, táblabeli md5
+`4305b9c18aba8b34f37951fca4c4f28b`, 165 972 B, chunk 512, a közös kulccsal (`f620b462…`).
+
+**Menet és megfigyelések:**
+
+- Az első B-t (`c7e6404e…`) a sw_wan hibajavítás miatt lecserélte; a csere előtt a md5
+  bájtsorrendje is tisztázódott: a sw_wan a táblában tárolt nyers bájtokat adta meg (16 bájt
+  fordítva), a kártya a szabványos alakot jelenti, mint a `fw_pack`.
+- 15:56:19-től a bejelentés `v=1.3.2-dev.5+gd3f182a.dirty`-vel ment: a kártya minden
+  info-t elutasított (testlab: `infos=3, infoerr=3, reqs=0`), status és req nem jött;
+  az `fw/#` 40 s-os figyelése csak a szerver info-ját mutatta.
+- Ok: a fwupd a `v=`-t `caVer[24]`-be teszi (fwupd *src/core/fwupd_core.h*,
+  *src/core/fwupd_v2.c* `prveParseInfo`), legfeljebb 23 karakter; a verzió 26 volt. A
+  protokoll.md ezt nem írta le. A D-007 64 karaktert enged.
+- Ugyanaz a kép `1.3.2-dev.5`-tel újracsomagolva, `current` átírva; a szerver újraindítás
+  nélkül váltott (16:00:20 `kepvaltas`).
+- 16:00:23 `hw=`, letöltés, 325 darab; 16:01:25 `verify`; 16:01:55 `FRISSITVE ? ->
+  4305b9c1…` (`erase` és `reboot` status nem jött). A letöltés kb. 62 s, a kártya
+  újraindulása kb. 30 s.
+
+**Eredmény:** az ethwan frissítése a gazdán át sikeres; a `reboot` nélküli sikerfelismerés
+működik. A régi md5 helyén `?` áll, mert az A `run` status-a a szerver indulása előtt ment ki.
+
+**Következmény:** a fwupd `04587cd` a `v=` korlátot 47-re emelte (`fwupdVER_MAX`,
+protokoll.md „info”; a 0.2.0-ig és a mostani padképekben 23). A `fw_pack` verziókorlátját
+ehhez kell igazítani (64 → 47) — a felhasználó jóváhagyására vár. A `rtumio/current`
+visszaállításáról a fwupd dönt.
