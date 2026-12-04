@@ -21,7 +21,7 @@ REQ_FIELDS = ("p", "id", "md5", "chunk", "from", "miss")
 MD5_RE = re.compile(r"[0-9a-f]{32}")
 HEX_RE = re.compile(r"(?:[0-9a-f]{2})*")
 DEC_RE = re.compile(r"0|[1-9][0-9]{0,8}")
-CLIENT_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+DEVICE_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 class ProtocolError(Exception):
@@ -32,8 +32,8 @@ def topic(prefix: str, dev_type: str, name: str) -> str:
   return f"{prefix}/{dev_type}/{name}"
 
 
-def status_topic(prefix: str, dev_type: str, client_id: str = "+") -> str:
-  return f"{prefix}/{dev_type}/{client_id}/status"
+def status_topic(prefix: str, dev_type: str, device_id: str = "+") -> str:
+  return f"{prefix}/{dev_type}/{device_id}/status"
 
 
 def parse_kv(payload: bytes) -> dict:
@@ -70,7 +70,7 @@ def info_payload(version: str, md5: str, length: int, chunk: int, sig: str = "")
 
 @dataclass(frozen=True)
 class Request:
-  client_id: str
+  device_id: str
   md5: str
   chunk: int
   first: int      # from=: index of the window's first chunk
@@ -89,9 +89,9 @@ def parse_req(payload: bytes) -> Request:
   f = parse_kv(payload)
   if tuple(f) != REQ_FIELDS:
     raise ProtocolError(f"a mezok nem ezek, ebben a sorrendben: {' '.join(REQ_FIELDS)}")
-  client_id, md5, chunk, first, miss = f["id"], f["md5"], f["chunk"], f["from"], f["miss"]
-  if not CLIENT_ID_RE.fullmatch(client_id):
-    raise ProtocolError(f"hibas id: {client_id!r}")
+  device_id, md5, chunk, first, miss = f["id"], f["md5"], f["chunk"], f["from"], f["miss"]
+  if not DEVICE_ID_RE.fullmatch(device_id):
+    raise ProtocolError(f"hibas id: {device_id!r}")
   if not MD5_RE.fullmatch(md5):
     raise ProtocolError(f"hibas md5: {md5!r}")
   for name, value in (("chunk", chunk), ("from", first)):
@@ -99,7 +99,7 @@ def parse_req(payload: bytes) -> Request:
       raise ProtocolError(f"hibas {name}: {value!r}")
   if not HEX_RE.fullmatch(miss) or not 2 <= len(miss) <= 2 * WIN_BYTES_MAX:
     raise ProtocolError(f"hibas miss: 1..{WIN_BYTES_MAX} bajt kisbetus hexa kell")
-  return Request(client_id, md5, int(chunk), int(first), bytes.fromhex(miss))
+  return Request(device_id, md5, int(chunk), int(first), bytes.fromhex(miss))
 
 
 def data_payload(md5: str, index: int, chunk: int, data: bytes) -> bytes:
@@ -137,15 +137,15 @@ def check_data(payload: bytes, md5: str, chunk: int, length: int) -> tuple:
 
 @dataclass(frozen=True)
 class Status:
-  client_id: str
+  device_id: str
   state: str
   fields: dict
 
 
 def parse_status(topic_name: str, payload: bytes) -> Status:
-  """topic_name is <prefix>/<type>/<client id>/status."""
+  """topic_name is <prefix>/<type>/<device id>/status."""
   parts = topic_name.split("/")
-  if len(parts) != 4 or parts[3] != "status" or not CLIENT_ID_RE.fullmatch(parts[2]):
+  if len(parts) != 4 or parts[3] != "status" or not DEVICE_ID_RE.fullmatch(parts[2]):
     raise ProtocolError(f"hibas status topic: {topic_name!r}")
   f = parse_kv(payload)
   f.pop("p")

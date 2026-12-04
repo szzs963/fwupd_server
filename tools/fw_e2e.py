@@ -107,7 +107,7 @@ class Device:
   def __init__(self, args, cfg, tag: str):
     self.args = args
     self.prefix = args.prefix
-    self.client_id = f"{DEV_TYPE}-e2e{tag}"
+    self.device_id = f"{DEV_TYPE}-e2e{tag}"
     self.inbox = queue.Queue()
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fw_e2e_dev-{tag}",
                     protocol=mqtt.MQTTv311)
@@ -135,7 +135,7 @@ class Device:
 
   def status(self, text: str):
     text = f"p={protocol.VERSION} st=" + text
-    self.c.publish(protocol.status_topic(self.prefix, DEV_TYPE, self.client_id),
+    self.c.publish(protocol.status_topic(self.prefix, DEV_TYPE, self.device_id),
                    text.encode(), qos=0)
     print(f"  eszkoz | status {text}")
 
@@ -149,7 +149,7 @@ class Device:
       if first + b not in self.have:
         bits[b >> 3] |= 1 << (b & 7)
         self.window.add(first + b)
-    self.c.publish(self.t("req"), f"p={protocol.VERSION} id={self.client_id} md5={self.md5} "
+    self.c.publish(self.t("req"), f"p={protocol.VERSION} id={self.device_id} md5={self.md5} "
                    f"chunk={self.chunk} from={first} miss={bits.hex()}".encode(), qos=1)
     self.stats["req"] += 1
     self.last_req = time.monotonic()

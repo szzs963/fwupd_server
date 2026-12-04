@@ -78,7 +78,7 @@ class ServerCore:
     for t in dev_types:
       tc = types.get(t) or TypeConfig(cfg.chunk, cfg.chunk_interval)
       self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval)
-    self.devices = {}  # (type, client id) -> Device
+    self.devices = {}  # (type, device id) -> Device
 
   # --- topics ----------------------------------------------------------
 
@@ -169,38 +169,38 @@ class ServerCore:
   def _on_req(self, ts: TypeState, req: protocol.Request, now: float) -> None:
     img = ts.image
     if img is None:
-      log.info("%s: req %s-tol, de nincs bejelentett kep", ts.dev_type, req.client_id)
+      log.info("%s: req %s-tol, de nincs bejelentett kep", ts.dev_type, req.device_id)
       return
     if req.md5 != img.md5:
       log.info("%s: req %s-tol mas kepre (md5=%s), eldobva", ts.dev_type,
-               req.client_id, req.md5)
+               req.device_id, req.md5)
       return
     if req.chunk != ts.chunk:
       log.warning("%s: req %s-tol chunk=%d, a szervere %d, eldobva", ts.dev_type,
-                  req.client_id, req.chunk, ts.chunk)
+                  req.device_id, req.chunk, ts.chunk)
       return
     count = protocol.n_chunks(len(img.data), ts.chunk)
     # the window must start inside the image, and its last byte must hold a chunk of it
     # (bits after the last chunk are ignored)
     if req.first >= count or req.first + 8 * (len(req.missing) - 1) >= count:
       log.warning("%s: req %s-tol: az ablak (from=%d, %d bajt) a kepen kivul (%d darab), "
-                  "eldobva", ts.dev_type, req.client_id, req.first, len(req.missing), count)
+                  "eldobva", ts.dev_type, req.device_id, req.first, len(req.missing), count)
       return
     missing = req.missing_indexes(count)
     ts.pending.update(missing)
     ts.last_req = now
-    log.debug("%s: req %s: from=%d, %d darab hianyzik", ts.dev_type, req.client_id,
+    log.debug("%s: req %s: from=%d, %d darab hianyzik", ts.dev_type, req.device_id,
               req.first, len(missing))
     if not ts.serving and ts.pending:
       ts.serving = True
       ts.next_send = now
-      log.info("%s: kuldes indul (%s keri, %d darab)", ts.dev_type, req.client_id,
+      log.info("%s: kuldes indul (%s keri, %d darab)", ts.dev_type, req.device_id,
                len(missing))
 
   def _on_status(self, ts: TypeState, st: protocol.Status, now: float) -> None:
-    dev = self.devices.setdefault((ts.dev_type, st.client_id), Device())
+    dev = self.devices.setdefault((ts.dev_type, st.device_id), Device())
     md5 = st.fields.get("md5", "")
-    name = f"{ts.dev_type}/{st.client_id}"
+    name = f"{ts.dev_type}/{st.device_id}"
     changed = st.state != dev.state or md5 != dev.md5
     hw = st.fields.get("hw", "")
     if hw and hw != dev.hw:
@@ -290,8 +290,8 @@ class ServerCore:
       ts.next_send = now + ts.chunk_interval
 
   def _supervise(self, now: float) -> None:
-    for (dev_type, client_id), dev in self.devices.items():
-      name = f"{dev_type}/{client_id}"
+    for (dev_type, device_id), dev in self.devices.items():
+      name = f"{dev_type}/{device_id}"
       if (dev.state in ("erase", "dl", "verify") and not dev.stuck_warned
           and now - dev.last_progress >= self.cfg.stuck_timeout):
         dev.stuck_warned = True

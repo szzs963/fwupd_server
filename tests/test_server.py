@@ -71,9 +71,9 @@ class ProtocolTest(unittest.TestCase):
                      b"p=2 v=0.1.0 md5=" + b"ab" * 16 + b" len=76440 chunk=512")
 
   def test_req(self):
-    r = protocol.parse_req(b"p=2 id=rtumio-3434 md5=" + b"0f" * 16
+    r = protocol.parse_req(b"p=2 id=192.168.48.71 md5=" + b"0f" * 16
                            + b" chunk=512 from=16 miss=0501")
-    self.assertEqual((r.client_id, r.first), ("rtumio-3434", 16))
+    self.assertEqual((r.device_id, r.first), ("192.168.48.71", 16))
     self.assertEqual(r.missing_indexes(30), [16, 18, 24])
     self.assertEqual(r.missing_indexes(24), [16, 18])
 
@@ -98,7 +98,7 @@ class ProtocolTest(unittest.TestCase):
 
   def test_status(self):
     s = protocol.parse_status("fw/rtumio/rtumio-1/status", b"p=2 st=dl md5=ab got=10 len=20")
-    self.assertEqual((s.client_id, s.state, s.fields), ("rtumio-1", "dl",
+    self.assertEqual((s.device_id, s.state, s.fields), ("rtumio-1", "dl",
                      {"md5": "ab", "got": "10", "len": "20"}))
     with self.assertRaises(protocol.ProtocolError):
       protocol.parse_status("fw/rtumio/status", b"p=2 st=run")
