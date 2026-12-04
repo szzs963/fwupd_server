@@ -43,4 +43,4 @@ password = ""
 # [type.ethlan]
 # transport      = "udp"
 # chunk          = 1024
-# chunk_interval = 0.003
+# chunk_interval = 0.010  # 1024 B flash write ~4 ms on the card; tune on the pad
