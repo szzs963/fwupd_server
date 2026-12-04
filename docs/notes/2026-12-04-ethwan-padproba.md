@@ -34,3 +34,16 @@ működik. A régi md5 helyén `?` áll, mert az A `run` status-a a szerver indu
 protokoll.md „info”; a 0.2.0-ig és a mostani padképekben 23). A `fw_pack` verziókorlátját
 ehhez kell igazítani (64 → 47) — a felhasználó jóváhagyására vár. A `rtumio/current`
 visszaállításáról a fwupd dönt.
+
+**Kiegészítés 2026-12-04 16:30:** két további menet, ugyanazon a padon, a fwupd 47
+karakteres `v=` korlátjával (fwupd `04587cd`, a 3. menetben `535753e`):
+
+- 2. menet: A own `96600ad7…`, B `v=1.3.2-dev.12+gbbd1780.dirty` (27 karakter), md5
+  `b992eef5…`, 166 076 B. 16:23:13 bejelentés, 16:23:16 letöltés (325 darab), 16:24:18
+  `verify`, 16:24:48 `FRISSITVE`. A hosszú `v=` átment.
+- A 2. menet előtt a testlab a régi B (`4305b9c1…`) töltését látta, pedig szerver nem futott
+  (nincs folyamat; 65 s alatt 0 `fw/ethwan/info` a brókeren): a régi ajánlatot a gazda
+  relay-e adta tovább.
+- 3. menet: A3 own `c7e6d66f…`, B `v=1.3.2-dev.14+g8f28585.dirty`, md5 `647b22eb…`,
+  166 180 B. 16:27:46 bejelentés, 16:27:48 letöltés, 16:28:37 `verify` (kb. 49 s, az előző
+  kettő kb. 62 s), 16:29:07 `FRISSITVE`.
