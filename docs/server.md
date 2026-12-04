@@ -67,7 +67,9 @@ Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
     (120 s) nem jelentkezik (az eszköz lehet, hogy csak SWD-vel javítható);
   - figyelmeztetést, ha `erase` / `dl` / `verify` állapotban `stuck_timeout`-ig
     (120 s) nincs előrehaladás;
-  - a `bad` jelentést az okával.
+  - a `bad` jelentést az okával;
+  - a hardverazonosítót (`hw=`), amikor egy eszköznél először látja, és figyelmeztetést
+    (`HARDVERCSERE`), ha ugyanazon az eszközazonosítón új `hw=` jelenik meg.
 
 A többszörös futás ellen a szerver nem védekezik (DECISIONS.md D-003).
 

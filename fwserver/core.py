@@ -56,6 +56,7 @@ class Device:
   stuck_warned: bool = False
   reboot_md5: str = ""
   reboot_at: float | None = None
+  hw: str = ""
 
 
 class ServerCore:
@@ -201,6 +202,14 @@ class ServerCore:
     md5 = st.fields.get("md5", "")
     name = f"{ts.dev_type}/{st.client_id}"
     changed = st.state != dev.state or md5 != dev.md5
+    hw = st.fields.get("hw", "")
+    if hw and hw != dev.hw:
+      # same device id (topic), new hardware id: the board was swapped
+      if dev.hw:
+        log.warning("%s: HARDVERCSERE hw=%s -> %s", name, dev.hw, hw)
+      else:
+        log.info("%s: hw=%s", name, hw)
+      dev.hw = hw
     if changed:
       dev.last_progress = now
       dev.stuck_warned = False

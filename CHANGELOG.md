@@ -31,6 +31,8 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   - a szerver, ha az adatgyökérben van `keys/fw_ed25519_public.hex`, aláíratlan vagy rossz
     aláírású képet nem jelent be; az `info` új `sig=` mezőt kap (*docs/server.md*)
   - kulcsfájl nélkül a szerver működése változatlan
+- A szerver naplózza a `status` `hw=` mezőjét (hardverazonosító, fwupd D-003), és
+  figyelmeztet, ha egy eszközazonosítón új `hw=` jelenik meg (*docs/server.md*).
 
 ### Changed
 

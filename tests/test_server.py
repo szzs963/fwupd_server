@@ -393,6 +393,15 @@ class CoreTest(unittest.TestCase):
     self.assertTrue(any("FRISSITVE " + "1" * 32 + " -> " + self.md5 in m for m in cm.output))
     self.assertFalse(any("ERROR" in m for m in cm.output))
 
+  def test_hw_logged_and_swap_warned(self):
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.status("p=2 st=run hw=MG-AAAA v=0.0.9 md5=" + "1" * 32, 0.0)
+      self.status("p=2 st=run hw=MG-AAAA v=0.0.9 md5=" + "1" * 32, 1.0)
+    self.assertEqual(sum("hw=MG-AAAA" in m for m in cm.output), 1)
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.status("p=2 st=run hw=MG-BBBB v=0.0.9 md5=" + "1" * 32, 2.0)
+    self.assertTrue(any("HARDVERCSERE hw=MG-AAAA -> MG-BBBB" in m for m in cm.output))
+
   def test_stuck_and_lost(self):
     self.status(f"p=2 st=dl md5={self.md5} got=512 len=5000 miss=9", 0.0, client="a")
     self.status(f"p=2 st=reboot md5={self.md5}", 0.0, client="b")
