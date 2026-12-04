@@ -37,6 +37,12 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   `0.0.2-dev+unknown`), így a tár és az `info` `v=` mezője azonos lehet az eszközön futóéval
   (*docs/firmware_tar.md*, DECISIONS.md D-007).
   - fejlesztői verzió csak `--no-tag-check`-kel csomagolható; a kiadás továbbra is `X.Y.Z`
+- `ethwan` eszköztípus: a WAN-kártya (STM32F407VE) firmware-e, a gazdáján át közvetítve
+  (szzs_sys_mqtt_protocol D-005); legfeljebb 0x3c000 bájtos kép (*fwserver/sidecar.py*).
+  - a kártya legfeljebb 512 bájtos darabot fogad: ha a `[server]` `chunk` nagyobb, a
+    `config.toml`-ba `[type.ethwan] chunk = 512` kell (*config.example.toml*)
+  - a sikeres frissítést `reboot` status nélkül is felismeri: a `dl` utáni `run` az új
+    MD5-tel (*docs/server.md*)
 
 ### Changed
 

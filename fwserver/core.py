@@ -57,6 +57,7 @@ class Device:
   reboot_md5: str = ""
   reboot_at: float | None = None
   hw: str = ""
+  dl_md5: str = ""  # the image the device was last seen downloading
 
 
 class ServerCore:
@@ -222,10 +223,19 @@ class ServerCore:
           log.error("%s: ujraindulas utan mas md5-tel fut: %s (vart: %s)", name, md5,
                     dev.reboot_md5)
         dev.reboot_md5, dev.reboot_at = "", None
+      elif dev.dl_md5:
+        # no 'reboot' status, e.g. ethwan: its host is offline while the card restarts
+        if md5 == dev.dl_md5:
+          log.info("%s: FRISSITVE %s -> %s (v=%s)", name, dev.run_md5 or "?", md5,
+                   st.fields.get("v", "?"))
+        else:
+          log.warning("%s: a letoltes utan a regi keppel fut: %s (letoltott: %s)", name,
+                      md5, dev.dl_md5)
       elif changed:
         log.info("%s: fut v=%s md5=%s", name, st.fields.get("v", "?"), md5)
-      dev.run_md5 = md5
+      dev.run_md5, dev.dl_md5 = md5, ""
     elif st.state == "dl":
+      dev.dl_md5 = md5
       got = st.fields.get("got", "")
       got = int(got) if got.isdigit() else -1
       if got != dev.got:
@@ -237,7 +247,7 @@ class ServerCore:
       if changed:
         log.info("%s: letoltes md5=%s", name, md5)
     elif st.state == "reboot":
-      dev.reboot_md5, dev.reboot_at = md5, now
+      dev.reboot_md5, dev.reboot_at, dev.dl_md5 = md5, now, ""
       log.info("%s: ujraindul az uj keppel (md5=%s)", name, md5)
     elif st.state == "bad":
       log.warning("%s: hibas kep md5=%s why=%s", name, md5, st.fields.get("why", "?"))

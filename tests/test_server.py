@@ -393,6 +393,18 @@ class CoreTest(unittest.TestCase):
     self.assertTrue(any("FRISSITVE " + "1" * 32 + " -> " + self.md5 in m for m in cm.output))
     self.assertFalse(any("ERROR" in m for m in cm.output))
 
+  def test_update_without_reboot_status(self):
+    # ethwan: no 'erase' / 'reboot' status, success is the 'run' with the new md5
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.status("p=2 st=run v=0.0.9 md5=" + "1" * 32, 0.0)
+      self.status(f"p=2 st=dl md5={self.md5} got=512 len=5000 miss=9", 5.0)
+      self.status(f"p=2 st=run v=0.1.0 md5={self.md5}", 60.0)
+    self.assertTrue(any("FRISSITVE " + "1" * 32 + " -> " + self.md5 in m for m in cm.output))
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.status(f"p=2 st=dl md5={self.md5} got=512 len=5000 miss=9", 70.0, client="b")
+      self.status("p=2 st=run v=0.0.9 md5=" + "1" * 32, 90.0, client="b")
+    self.assertTrue(any("regi keppel fut" in m for m in cm.output))
+
   def test_hw_logged_and_swap_warned(self):
     with self.assertLogs("fwserver", "INFO") as cm:
       self.status("p=2 st=run hw=MG-AAAA v=0.0.9 md5=" + "1" * 32, 0.0)

@@ -22,8 +22,12 @@ password = ""
 # stuck_timeout  = 120.0  # s elorehaladas nelkul: figyelmeztetes
 # reboot_timeout = 120.0  # s a 'reboot' utan a 'run'-ig
 
-# Eszkoztipusonkent eltero darabmeret es utem (rtumio, rtumsw, rtucsl);
+# Eszkoztipusonkent eltero darabmeret es utem (rtumio, rtumsw, rtucsl, ethwan);
 # ami hianyzik, a [server] erteke:
+# ethwan (WAN card): the card accepts at most 512 byte chunks
+# [type.ethwan]
+# chunk          = 512
+#
 # [type.rtumio]
 # chunk          = 1024
 # chunk_interval = 0.15

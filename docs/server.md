@@ -35,7 +35,7 @@ Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vag
 
 ## Működés
 
-Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
+Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`):
 
 - **Bejelentés:** `info_interval`-onként (60 s) újraolvassa a `<típus>/current`-et, és
   ha van érvényes kép, elküldi az `info`-t (QoS 0, retain nélkül). Ha nincs kapcsolat
@@ -62,7 +62,9 @@ Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`):
   után nem pótol gyorsabb ütemben.
 - **A küldés vége:** ha a halmaz kiürült, és `idle_timeout`-ig (30 s) nem jött kérés.
 - **Állapot (`status`):** naplózza az eszközök állapotváltásait. Külön jelzi:
-  - `FRISSITVE <régi md5> -> <új md5>`: a `reboot` után az új MD5-tel jött `run`;
+  - `FRISSITVE <régi md5> -> <új md5>`: a `reboot` után az új MD5-tel jött `run`; ha
+    `reboot` nem jön (az `ethwan` gazdája a kártya újraindulása alatt nem szól), a letöltés
+    (`dl`) utáni `run` az új MD5-tel; ha ilyenkor a régivel fut, figyelmeztetés;
   - hibát, ha a `reboot` után más MD5-tel jelentkezik, vagy `reboot_timeout`-ig
     (120 s) nem jelentkezik (az eszköz lehet, hogy csak SWD-vel javítható);
   - figyelmeztetést, ha `erase` / `dl` / `verify` állapotban `stuck_timeout`-ig

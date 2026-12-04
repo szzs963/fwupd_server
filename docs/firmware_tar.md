@@ -16,7 +16,8 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
 │   └── 0.2.0/
 │       └── ...
 ├── rtumsw/
-└── rtucsl/
+├── rtucsl/
+└── ethwan/
 ```
 
 - A tár gitben nincs (a `.gitignore` a `/data/`-t kizárja). **A tár gyökerét előre
@@ -39,7 +40,7 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
 
   | Kapcsoló | Jelentés | Alapérték |
   |---|---|---|
-  | `--type` | eszköztípus (`rtumio`, `rtumsw`, `rtucsl`) | kötelező |
+  | `--type` | eszköztípus (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`) | kötelező |
   | `--version` | a verzió: kiadás `X.Y.Z`, próba SemVer előzetes / build-jelöléssel (`0.0.2-dev+unknown`; D-007) | kötelező |
   | `--bin` | az app-kép | kötelező |
   | `--out` | a firmware-tár gyökere; léteznie kell | kötelező |
