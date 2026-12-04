@@ -33,6 +33,10 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   - kulcsfájl nélkül a szerver működése változatlan
 - A szerver naplózza a `status` `hw=` mezőjét (hardverazonosító, fwupd D-003), és
   figyelmeztet, ha egy eszközazonosítón új `hw=` jelenik meg (*docs/server.md*).
+- A `fw_pack` és a szerver a fejlesztői verziót is elfogadja (SemVer, pl.
+  `0.0.2-dev+unknown`), így a tár és az `info` `v=` mezője azonos lehet az eszközön futóéval
+  (*docs/firmware_tar.md*, DECISIONS.md D-007).
+  - fejlesztői verzió csak `--no-tag-check`-kel csomagolható; a kiadás továbbra is `X.Y.Z`
 
 ### Changed
 

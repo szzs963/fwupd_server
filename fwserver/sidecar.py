@@ -22,7 +22,13 @@ DEVICE_TYPES = {
   "rtucsl": APPSTORE_SIZE,
 }
 
-VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+# SemVer 2.0.0: X.Y.Z, optional pre-release (-dev) and build metadata (+unknown);
+# a release (tag checked by fw_pack) is plain X.Y.Z (DECISIONS.md D-007).
+# The charset is safe as a directory name and as a space separated 'info' field.
+RELEASE_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+_IDENTS = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
+VERSION_RE = re.compile(RELEASE_RE.pattern + rf"(?:-{_IDENTS})?(?:\+{_IDENTS})?")
+VERSION_MAX = 64
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 MD5_RE = re.compile(r"[0-9a-f]{32}")
@@ -42,8 +48,8 @@ def check_fields(dev_type: str, version: str, project: str, commit: str,
     raise SidecarError(
       f"ismeretlen eszkoztipus: {dev_type!r} "
       f"(ismert: {', '.join(sorted(DEVICE_TYPES))})")
-  if not VERSION_RE.fullmatch(version):
-    raise SidecarError(f"a verzio nem X.Y.Z alaku: {version!r}")
+  if len(version) > VERSION_MAX or not VERSION_RE.fullmatch(version):
+    raise SidecarError(f"a verzio nem SemVer alaku (X.Y.Z[-pre][+build]): {version!r}")
   if not NAME_RE.fullmatch(project):
     raise SidecarError(f"ervenytelen projektnev: {project!r}")
   if not COMMIT_RE.fullmatch(commit):

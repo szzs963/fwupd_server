@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fwserver.image import ImageError, check_image  # noqa: E402
-from fwserver.sidecar import (DEVICE_TYPES, SidecarError,  # noqa: E402
+from fwserver.sidecar import (DEVICE_TYPES, RELEASE_RE, SidecarError,  # noqa: E402
                               check_fields, load, render)
 from fwserver.sign import (SignError, key_id, load_private, sign,  # noqa: E402
                            verify)
@@ -50,7 +50,7 @@ def parse_args(argv):
                 "(docs/firmware_tar.md).")
   p.add_argument("--type", required=True, dest="dev_type",
                  help=f"eszkoztipus ({', '.join(sorted(DEVICE_TYPES))})")
-  p.add_argument("--version", required=True, help="a kiadas verzioja, X.Y.Z")
+  p.add_argument("--version", required=True, help="a verzio: kiadas X.Y.Z, proba X.Y.Z-pre+build")
   p.add_argument("--bin", required=True, type=Path,
                  help="az app-kep, pl. build/bin/rtum_io_app.bin")
   p.add_argument("--out", required=True, type=Path,
@@ -85,6 +85,10 @@ def collect(a) -> dict:
     raise PackError(f"a kiadas ideje nem ISO 8601: {released_text!r}") from e
   check_fields(a.dev_type, a.version, project, commit, released)
   if not a.no_tag_check:
+    # a development version (0.0.2-dev, 0.1.0+abc) is only for tests (D-007)
+    if not RELEASE_RE.fullmatch(a.version):
+      raise PackError(f"a {a.version} nem kiadasi verzio (X.Y.Z); "
+                      "fejlesztoi verzio csak --no-tag-check-kel csomagolhato")
     tags = git(repo, "tag", "--points-at", commit).split()
     if f"v{a.version}" not in tags:
       raise PackError(

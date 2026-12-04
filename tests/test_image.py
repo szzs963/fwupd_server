@@ -123,6 +123,18 @@ class FwPackTest(unittest.TestCase):
     self.assertIn("nincs v0.2.0 tag", r.stderr)
     self.assertFalse((self.store / "rtumio/0.2.0").exists())
 
+  def test_dev_version(self):
+    r = self.run_pack(version="0.0.2-dev+unknown")
+    self.assertNotEqual(r.returncode, 0)
+    self.assertIn("--no-tag-check", r.stderr)
+    r = self.run_pack("--no-tag-check", version="0.0.2-dev+unknown")
+    self.assertEqual(r.returncode, 0, r.stderr)
+    self.assertTrue((self.store / "rtumio/0.0.2-dev+unknown/test_app.toml").exists())
+    for bad in ("0.0.2-", "0.0.2-dev+", "0.0.2 dev", "0.0.2-de/v", "01.0.0"):
+      r = self.run_pack("--no-tag-check", version=bad)
+      self.assertNotEqual(r.returncode, 0, bad)
+      self.assertIn("SemVer", r.stderr)
+
   def test_bad_image_rejected(self):
     self.bin.write_bytes(self.data + b"\0")
     r = self.run_pack()

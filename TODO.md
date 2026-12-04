@@ -24,4 +24,7 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Ötletek, eldöntendő
 
+- A `fw_pack` a verziót a képből olvassa, ne kézzel kapja (most eltérhet a futó
+  verziótól, D-007); előbb tisztázni, hogy a programinformációs tábla tartalmazza-e. (2026-12-04)
+
 - A verziószám forrása és kezelése Python-projektben (`claude/sw/verzio_sw.md`). (2026-12-02)

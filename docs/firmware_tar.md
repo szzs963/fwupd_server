@@ -40,7 +40,7 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
   | Kapcsoló | Jelentés | Alapérték |
   |---|---|---|
   | `--type` | eszköztípus (`rtumio`, `rtumsw`, `rtucsl`) | kötelező |
-  | `--version` | a kiadás verziója, `X.Y.Z` | kötelező |
+  | `--version` | a verzió: kiadás `X.Y.Z`, próba SemVer előzetes / build-jelöléssel (`0.0.2-dev+unknown`; D-007) | kötelező |
   | `--bin` | az app-kép | kötelező |
   | `--out` | a firmware-tár gyökere; léteznie kell | kötelező |
   | `--repo` | a firmware-projekt git-repója | `.` |
@@ -50,6 +50,8 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
   | `--no-tag-check` | a tag- és tisztaság-ellenőrzés kikapcsolása, csak próbához | |
 
   A `fw_pack` megtagadja a csomagolást, ha:
+  - a verzió nem SemVer-alakú (legfeljebb 64 karakter), vagy fejlesztői verzió (`-…`,
+    `+…`) `--no-tag-check` nélkül: a kiadás mindig tiszta `X.Y.Z` (D-007);
   - a commiton nincs `vX.Y.Z` tag, a repó `HEAD`-je nem a kiadási commit, vagy a
     munkakönyvtárban commitolatlan változás van (a kép nem a tagből fordult). Ez
     akkor is megakadályozza a csomagolást, ha a `CMakeLists.txt` toolchain-sora

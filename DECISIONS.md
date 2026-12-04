@@ -186,3 +186,26 @@ táblájában állítható, alapértéke a `[server]` táblából jön.
 is lesz ilyen, a kettős kiszolgálást újra mérlegelni kell (fwupd protokoll.md
 „Nyitott”). A chunk egy kép kiszolgálása közben nem változhat: a szerver induláskor
 olvassa be.
+
+## D-007: Fejlesztői verzió a firmware-tárban: SemVer, csak próbához (2026-12-04)
+
+**Állapot:** elfogadva
+
+**Helyzet:** a fejlesztés közbeni firmware-képek verziója `0.0.2-dev+unknown` alakú
+(előzetes kiadási és buildjelölés). A `fw_pack` és a szerver csak `X.Y.Z`-t fogadott el,
+ezért a 2026-12-04-i padpróbán a B kép 0.0.3 címkével került a tárba, miközben az eszköz
+0.0.2-dev-et jelentett (`docs/notes/2026-12-04-padproba-hw.md`).
+
+**Döntés:** a verzió SemVer 2.0.0-alakú lehet (`X.Y.Z[-pre][+build]`, legfeljebb 64
+karakter). Tagellenőrzéssel (kiadás) csak tiszta `X.Y.Z` csomagolható; fejlesztői verzió
+csak `--no-tag-check`-kel.
+
+**Indoklás és elvetett lehetőségek:** a szerver nem hasonlít össze verziókat (a `current`
+kézzel kijelölt, az eszköz md5 alapján dönt), így az alak csak címke; a SemVer
+karakterkészlete könyvtárnévnek és a szóközzel tagolt `info` mezőnek is biztonságos.
+Elvetve: a fejlesztői verzió átírása `X.Y.Z`-re csomagoláskor (a tár és az eszköz más
+verziót mutat, mint ma); tetszőleges szöveg (útvonal- és protokollhiba lehetősége).
+
+**Következmények:** a verziót továbbra is kézzel adjuk meg a `fw_pack`-nek, ezért eltérhet
+a képben lévőtől (TODO.md).
+
