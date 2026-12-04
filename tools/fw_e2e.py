@@ -7,16 +7,22 @@ synthetic image in a temporary store, then plays one device the way
 have to be requested again) -> verify -> status reboot/run.  Passes if the image
 is complete and the server log reports the update.
 
+With --udp the device talks to the server over UDP on 127.0.0.1 (fwupd D-008, type
+ethlan): poll -> info -> req -> data, every datagram sent twice like the PRP-lite LAN
+card does.  No broker is needed then: the temporary config.toml names an unused one.
+
 The image is synthetic on purpose: a real image carries the broker
 password, and anyone subscribed to the data topic receives it.
 
     ~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py [--data DIR]
+    ~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py --udp [--port P]
 """
 
 import argparse
 import os
 import queue
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,7 +42,6 @@ from fwserver.image import check_image, make_test_image  # noqa: E402
 from fwserver.sidecar import render  # noqa: E402
 from fwserver.sign import PUBLIC_KEY_FILE, key_id, public_hex, sign  # noqa: E402
 
-DEV_TYPE = "rtumio"
 VERSION = "0.0.1"
 
 
@@ -50,28 +55,54 @@ def parse_args(argv):
   p.add_argument("--drop", type=int, default=5,
                  help="az elso korben minden N. darabot eldobja (0: semmit)")
   p.add_argument("--timeout", type=float, default=120.0, help="s")
-  return p.parse_args(argv)
+  p.add_argument("--udp", action="store_true",
+                 help="UDP-n, ethlan tipuskent, a 127.0.0.1-en (broker nem kell)")
+  p.add_argument("--port", type=int, default=47199, help="a szerver UDP-portja (--udp)")
+  args = p.parse_args(argv)
+  args.dev_type = "ethlan" if args.udp else "rtumio"
+  return args
 
 
-def make_root(base: Path, config: Path, size: int) -> tuple:
+UDP_CONFIG = """# fw_e2e --udp: the broker is not used (an unused local port)
+[broker]
+host = "127.0.0.1"
+port = 1
+
+[udp]
+bind = "127.0.0.1:{port}"
+allow = ["127.0.0.0/8"]
+
+[type.ethlan]
+transport = "udp"
+chunk = 1024
+chunk_interval = 0.003
+"""
+
+
+def make_root(base: Path, args) -> tuple:
   """A temporary data root: the config.toml linked (not copied: it holds the password),
-  a throwaway Ed25519 key pair, and a store with a synthetic image signed by it."""
+  or with --udp a generated one without a broker; a throwaway Ed25519 key pair, and a
+  store with a synthetic image signed by it."""
   from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+  dev_type, size = args.dev_type, args.size
   root = base / "data"
   (root / "keys").mkdir(parents=True)
-  (root / "config.toml").symlink_to(config.resolve())
+  if args.udp:
+    (root / "config.toml").write_text(UDP_CONFIG.format(port=args.port))
+  else:
+    (root / "config.toml").symlink_to((args.data / "config.toml").resolve())
   key = Ed25519PrivateKey.generate()
   (root / "keys" / PUBLIC_KEY_FILE).write_text(public_hex(key.public_key()) + "\n")
   data, md5 = make_test_image(length=size, seed=int(time.time()) & 0xFF)
   store = base / "store"
-  vdir = store / DEV_TYPE / VERSION
+  vdir = store / dev_type / VERSION
   vdir.mkdir(parents=True)
   (vdir / "e2e_app.bin").write_bytes(data)
   (vdir / "e2e_app.toml").write_text(
-    render(DEV_TYPE, VERSION, "e2e_app.bin", len(data), md5, "e2e", "0" * 40,
+    render(dev_type, VERSION, "e2e_app.bin", len(data), md5, "e2e", "0" * 40,
            datetime.now(timezone.utc).replace(microsecond=0),
            key_id=key_id(key.public_key()), sig=sign(key, data)), encoding="utf-8")
-  (store / DEV_TYPE / "current").write_text(VERSION + "\n")
+  (store / dev_type / "current").write_text(VERSION + "\n")
   return root, store, data, md5
 
 
@@ -102,24 +133,14 @@ class ServerProcess:
 
 
 class Device:
-  """The device side of fw_mqtt.md, reduced to what the trial needs."""
+  """The device side of protokoll.md, reduced to what the trial needs; the transport
+  (MqttDevice, UdpDevice) puts ("info" | "data", payload) into self.inbox."""
 
-  def __init__(self, args, cfg, tag: str):
+  def __init__(self, args, device_id: str):
     self.args = args
-    self.prefix = args.prefix
-    self.device_id = f"{DEV_TYPE}-e2e{tag}"
+    self.dev_type = args.dev_type
+    self.device_id = device_id
     self.inbox = queue.Queue()
-    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fw_e2e_dev-{tag}",
-                    protocol=mqtt.MQTTv311)
-    if cfg.username:
-      c.username_pw_set(cfg.username, cfg.password)
-    if cfg.tls:
-      c.tls_set(ca_certs=cfg.ca_file or None)
-    c.on_connect = lambda cl, *_: cl.subscribe(self.t("info"), 0)
-    c.on_message = lambda cl, ud, msg: self.inbox.put((msg.topic, msg.payload))
-    self.c = c
-    c.connect_async(cfg.host, cfg.port, keepalive=cfg.keepalive)
-    c.loop_start()
     self.state = "idle"
     self.md5 = ""
     self.length = self.chunk = self.count = 0
@@ -130,13 +151,9 @@ class Device:
     self.dropped = set()
     self.stats = {"data": 0, "crc_bad": 0, "foreign": 0, "dropped": 0, "dup": 0, "req": 0}
 
-  def t(self, name: str) -> str:
-    return protocol.topic(self.prefix, DEV_TYPE, name)
-
   def status(self, text: str):
     text = f"p={protocol.VERSION} st=" + text
-    self.c.publish(protocol.status_topic(self.prefix, DEV_TYPE, self.device_id),
-                   text.encode(), qos=0)
+    self.send_status(text.encode())
     print(f"  eszkoz | status {text}")
 
   def req(self):
@@ -149,8 +166,8 @@ class Device:
       if first + b not in self.have:
         bits[b >> 3] |= 1 << (b & 7)
         self.window.add(first + b)
-    self.c.publish(self.t("req"), f"p={protocol.VERSION} id={self.device_id} md5={self.md5} "
-                   f"chunk={self.chunk} from={first} miss={bits.hex()}".encode(), qos=1)
+    self.send_req(f"p={protocol.VERSION} id={self.device_id} md5={self.md5} "
+                  f"chunk={self.chunk} from={first} miss={bits.hex()}".encode())
     self.stats["req"] += 1
     self.last_req = time.monotonic()
     print(f"  eszkoz | req: from={first}, {len(self.window)} darab az ablakban, "
@@ -166,8 +183,7 @@ class Device:
     print(f"  eszkoz | info: v={f.get('v')} md5={self.md5} len={self.length} "
           f"chunk={self.chunk}")
     self.status(f"erase md5={self.md5}")
-    self.c.subscribe(self.t("data"), 0)
-    time.sleep(0.5)  # the subscription has to be in place before the req
+    self.start_data()
     self.state = "dl"
     self.req()
 
@@ -196,19 +212,23 @@ class Device:
   def run(self, server: ServerProcess) -> bool:
     deadline = time.monotonic() + self.args.timeout
     next_dl = 0.0
+    next_poll = 0.0
     while time.monotonic() < deadline:
       try:
-        topic, payload = self.inbox.get(timeout=0.2)
-        if topic == self.t("info"):
+        kind, payload = self.inbox.get(timeout=0.2)
+        if kind == "info":
           self.on_info(payload)
-        elif topic == self.t("data") and self.state == "dl":
+        elif kind == "data" and self.state == "dl":
           self.on_data(payload)
       except queue.Empty:
         pass
       now = time.monotonic()
+      if self.state == "idle" and now >= next_poll:
+        self.poll()
+        next_poll = now + 2.0  # the device: fwupdT_POLL_MS (60 s); shorter for the trial
       if self.state == "dl":
         if len(self.have) == self.count:
-          self.c.unsubscribe(self.t("data"))
+          self.stop_data()
           self.state = "verify"
           self.status(f"verify md5={self.md5}")
           info = check_image(bytes(self.image), 256 * 1024)
@@ -234,24 +254,126 @@ class Device:
         return True
     return False
 
+  def poll(self):
+    """MQTT: nothing, the info comes periodically."""
+
+  def start_data(self):
+    pass
+
+  def stop_data(self):
+    pass
+
+  def close(self):
+    pass
+
+
+class MqttDevice(Device):
+  def __init__(self, args, cfg, tag: str):
+    super().__init__(args, f"{args.dev_type}-e2e{tag}")
+    self.prefix = args.prefix
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fw_e2e_dev-{tag}",
+                    protocol=mqtt.MQTTv311)
+    if cfg.username:
+      c.username_pw_set(cfg.username, cfg.password)
+    if cfg.tls:
+      c.tls_set(ca_certs=cfg.ca_file or None)
+    c.on_connect = lambda cl, *_: cl.subscribe(self.t("info"), 0)
+    c.on_message = lambda cl, ud, msg: self.inbox.put((msg.topic.rsplit("/", 1)[1],
+                                                       msg.payload))
+    self.c = c
+    c.connect_async(cfg.host, cfg.port, keepalive=cfg.keepalive)
+    c.loop_start()
+
+  def t(self, name: str) -> str:
+    return protocol.topic(self.prefix, self.dev_type, name)
+
+  def send_status(self, payload: bytes):
+    self.c.publish(protocol.status_topic(self.prefix, self.dev_type, self.device_id),
+                   payload, qos=0)
+
+  def send_req(self, payload: bytes):
+    self.c.publish(self.t("req"), payload, qos=1)
+
+  def start_data(self):
+    self.c.subscribe(self.t("data"), 0)
+    time.sleep(0.5)  # the subscription has to be in place before the req
+
+  def stop_data(self):
+    self.c.unsubscribe(self.t("data"))
+
   def close(self):
     self.c.disconnect()
     self.c.loop_stop()
 
 
+class UdpDevice(Device):
+  """FWU datagrams (fwupd D-008); every datagram is sent twice, like the PRP-lite LAN
+  card, and the duplicates it receives are counted."""
+
+  def __init__(self, args):
+    super().__init__(args, "127.0.0.1")  # ethlan: the id is the device's ip
+    self.server = ("127.0.0.1", args.port)
+    self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    self.sock.bind(("127.0.0.1", 0))
+    self.sock.settimeout(0.2)
+    self.closed = False
+    self.stats.update({"poll": 0, "info": 0, "max_dgram": 0, "bad_frame": 0})
+    threading.Thread(target=self._read, daemon=True).start()
+
+  def _read(self):
+    head = f" {self.dev_type}/{self.device_id} ".encode()
+    while not self.closed:
+      try:
+        datagram, _ = self.sock.recvfrom(4096)
+      except (socket.timeout, OSError):
+        continue
+      self.stats["max_dgram"] = max(self.stats["max_dgram"], len(datagram))
+      for kind in ("info", "data"):
+        prefix = b"FWU " + kind.encode() + head
+        if datagram.startswith(prefix):
+          if kind == "info":
+            self.stats["info"] += 1
+          self.inbox.put((kind, datagram[len(prefix):]))
+          break
+      else:
+        self.stats["bad_frame"] += 1
+
+  def _send(self, kind: str, payload: bytes = b""):
+    datagram = protocol.frame(kind, self.dev_type, self.device_id, payload)
+    for _ in range(2):  # PRP-lite: both ports
+      self.sock.sendto(datagram, self.server)
+
+  def poll(self):
+    self.stats["poll"] += 1
+    self._send("poll")
+
+  def send_status(self, payload: bytes):
+    self._send("status", payload)
+
+  def send_req(self, payload: bytes):
+    self._send("req", payload)
+
+  def close(self):
+    self.closed = True
+    self.sock.close()
+
+
 def main(argv=None) -> int:
   args = parse_args(argv)
-  try:
-    cfg = load(args.data / "config.toml")
-  except ConfigError as e:
-    print(f"fw_e2e: hiba: {e}", file=sys.stderr)
-    return 1
+  cfg = None
+  if not args.udp:
+    try:
+      cfg = load(args.data / "config.toml")
+    except ConfigError as e:
+      print(f"fw_e2e: hiba: {e}", file=sys.stderr)
+      return 1
   tag = str(os.getpid())
   with tempfile.TemporaryDirectory(prefix="fw_e2e.") as tmp:
-    root, store, data, md5 = make_root(Path(tmp), args.data / "config.toml", args.size)
-    print(f"fw_e2e: mesterseges kep: {len(data)} B, md5={md5}, elotag: {args.prefix}")
+    root, store, data, md5 = make_root(Path(tmp), args)
+    where = f"udp 127.0.0.1:{args.port}" if args.udp else f"elotag: {args.prefix}"
+    print(f"fw_e2e: mesterseges kep: {len(data)} B, md5={md5}, {where}")
     server = ServerProcess(args, root, store, tag)
-    dev = Device(args, cfg.broker, tag)
+    dev = UdpDevice(args) if args.udp else MqttDevice(args, cfg.broker, tag)
     t0 = time.monotonic()
     try:
       ok = dev.run(server)

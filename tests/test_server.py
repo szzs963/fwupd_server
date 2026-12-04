@@ -106,6 +106,26 @@ class ProtocolTest(unittest.TestCase):
       protocol.parse_status("fw/rtumio/rtumio-1/status", b"st=run")
 
 
+class FrameTest(unittest.TestCase):
+  def test_parse(self):
+    f = protocol.parse_frame(b"FWU poll ethlan/10.0.0.5")
+    self.assertEqual((f.kind, f.dev_type, f.device_id, f.content), ("poll", "ethlan",
+                     "10.0.0.5", b""))
+    f = protocol.parse_frame(b"FWU status ethlan/10.0.0.5 p=2 st=run hw=MG-A")
+    self.assertEqual(f.content, b"p=2 st=run hw=MG-A")
+    for bad in (b"FWU poll ethlan/10.0.0.5 p=2", b"FWU req ethlan/10.0.0.5",
+                b"FWU info ethlan/x p=2", b"FWX poll ethlan/x", b"FWU poll ethlan",
+                b"FWU poll ethlan/", b"FWU poll ethlan/a b", b"FWU poll /x",
+                b"FWU poll ethlan/\xe1"):
+      with self.assertRaises(protocol.ProtocolError, msg=bad):
+        protocol.parse_frame(bad)
+
+  def test_build(self):
+    self.assertEqual(protocol.frame("info", "ethlan", "10.0.0.5", b"p=2 v=1"),
+                     b"FWU info ethlan/10.0.0.5 p=2 v=1")
+    self.assertEqual(protocol.frame("poll", "ethlan", "x"), b"FWU poll ethlan/x")
+
+
 class ConfigTest(unittest.TestCase):
   def write(self, text):
     tmp = tempfile.TemporaryDirectory()
@@ -168,13 +188,36 @@ class ConfigTest(unittest.TestCase):
     got = [protocol.check_data(d, md5, 32, 1000) for d in net.take("data")]
     self.assertEqual(got, [(29, data[928:960]), (31, data[992:1000])])
 
+  def test_udp(self):
+    base = '[broker]\nhost = "h"\n'
+    cfg = load(self.write(base))
+    self.assertIsNone(cfg.udp)
+    self.assertEqual(cfg.type_config("ethlan").transport, "mqtt")
+    cfg = load(self.write(base + '[udp]\nbind = "0.0.0.0:47100"\nallow = ["10.0.0.0/8"]\n'
+                          '[type.ethlan]\ntransport = "udp"\nchunk = 1024\n'))
+    self.assertEqual((cfg.udp.host, cfg.udp.port), ("0.0.0.0", 47100))
+    self.assertEqual(cfg.type_config("ethlan").transport, "udp")
+    self.assertTrue(cfg.udp.allowed("10.1.2.3", 5000))
+    self.assertFalse(cfg.udp.allowed("192.168.1.1", 5000))
+    self.assertFalse(cfg.udp.allowed("nem-ip", 5000))
+    cfg = load(self.write(base + '[udp]\nbind = "127.0.0.1:47100"\nrequire_src_port = true\n'))
+    self.assertTrue(cfg.udp.allowed("1.2.3.4", 47100))
+    self.assertFalse(cfg.udp.allowed("1.2.3.4", 47101))
+    for text in ('[type.ethlan]\ntransport = "udp"\n',            # no [udp]
+                 '[type.ethlan]\ntransport = "tcp"\n',
+                 '[udp]\nbind = "47100"\n', '[udp]\nbind = "h:0"\n', '[udp]\nport = 1\n',
+                 '[udp]\nbind = "h:1"\nallow = ["10.0.0.300/8"]\n',
+                 '[udp]\nbind = "h:1"\nrequire_src_port = 1\n'):
+      with self.assertRaises(ConfigError, msg=text):
+        load(self.write(base + text))
+
   def test_int_for_float(self):
     cfg = load(self.write('[broker]\nhost = "h"\n[server]\ninfo_interval = 10\n'))
     self.assertEqual(cfg.server.info_interval, 10.0)
 
 
-def put_image(store: Path, version: str, length: int, salt: int = 0):
-  """Place a synthetic rtumio image into the store, like fw_pack does."""
+def put_image(store: Path, version: str, length: int, salt: int = 0, dev_type="rtumio"):
+  """Place a synthetic image into the store, like fw_pack does."""
   data, md5 = make_image(length=length)
   data = bytearray(data)
   if salt:
@@ -183,11 +226,11 @@ def put_image(store: Path, version: str, length: int, salt: int = 0):
     data[0x188 + 12:0x188 + 28] = bytes(16)
     md5 = hashlib.md5(data).hexdigest()
     data[0x188 + 12:0x188 + 28] = bytes.fromhex(md5)[::-1]
-  vdir = store / "rtumio" / version
+  vdir = store / dev_type / version
   vdir.mkdir(parents=True)
   (vdir / "t_app.bin").write_bytes(data)
   (vdir / "t_app.toml").write_text(
-    render("rtumio", version, "t_app.bin", len(data), md5, "p", "a" * 40,
+    render(dev_type, version, "t_app.bin", len(data), md5, "p", "a" * 40,
            datetime.fromisoformat("2026-12-02T14:45:00+01:00")), encoding="utf-8")
   return bytes(data), md5
 
@@ -313,7 +356,7 @@ class CoreTest(unittest.TestCase):
                              f"from={first} miss={miss}".encode(), 0.0)
       self.core.on_message("fw/rtumio/req", b"garbage", 0.0)
     self.assertEqual(len(cm.output), 8)  # 7 dropped + "kuldes indul"
-    self.assertEqual(self.core.types["rtumio"].pending, {2})
+    self.assertEqual(self.core.types["rtumio"].mqtt.pending, {2})
     self.run_for(0.0, 1.0)
     self.assertEqual([check_data(d, self.md5)[0] for d in self.net.take("data")], [2])
 
@@ -332,7 +375,7 @@ class CoreTest(unittest.TestCase):
     with self.assertLogs("fwserver", "INFO") as cm:
       self.run_for(0.0, 31.0, step=0.5)
     self.assertTrue(any("kuldes vege" in m for m in cm.output))
-    self.assertFalse(self.core.types["rtumio"].serving)
+    self.assertFalse(self.core.types["rtumio"].mqtt.serving)
 
   def test_serving_ends_after_last_chunk(self):
     self.core = ServerCore(ServerConfig(chunk_interval=5.0), self.store, self.net.publish,
@@ -340,7 +383,7 @@ class CoreTest(unittest.TestCase):
     self.core.tick(0.0)
     self.req(range(10), now=0.0)  # 10 chunks: the last goes out at 45 s
     self.run_for(0.0, 70.0, step=0.5)
-    self.assertTrue(self.core.types["rtumio"].serving)  # 30 s after the req, but not idle
+    self.assertTrue(self.core.types["rtumio"].mqtt.serving)  # 30 s after the req, but not idle
     with self.assertLogs("fwserver", "INFO") as cm:
       self.run_for(70.0, 10.0, step=0.5)
     self.assertTrue(any("kuldes vege (30 s" in m for m in cm.output))
@@ -357,7 +400,7 @@ class CoreTest(unittest.TestCase):
     self.assertTrue(any("INFO" in m and "kepvaltas: 0.1.0 -> 0.2.0" in m for m in cm.output))
     self.assertFalse(any("WARNING" in m for m in cm.output))
     self.assertEqual(self.net.take("info"), [protocol.info_payload("0.2.0", md5_2, 3000, 512)])
-    self.assertFalse(self.core.types["rtumio"].pending)  # old requests dropped
+    self.assertFalse(self.core.types["rtumio"].mqtt.pending)  # old requests dropped
 
   def test_current_missing_or_bad(self):
     (self.store / "rtumio" / "current").unlink()
@@ -423,6 +466,185 @@ class CoreTest(unittest.TestCase):
     self.assertEqual(len(cm.output), 2)
     self.assertIn("beragadt", cm.output[0])
     self.assertIn("SWD", cm.output[1])
+
+
+class FakeUdp:
+  def __init__(self):
+    self.sent = []
+    self.up = True
+
+  def send(self, datagram, addr):
+    if not self.up:
+      return False
+    self.sent.append((addr, datagram))
+    return True
+
+  def take(self, kind):
+    head = f"FWU {kind} ".encode()
+    out = [(a, d) for a, d in self.sent if d.startswith(head)]
+    self.sent = [m for m in self.sent if not m[1].startswith(head)]
+    return out
+
+
+class UdpCoreTest(unittest.TestCase):
+  ID = "10.0.0.5"
+  ADDR = ("10.0.0.5", 47100)
+
+  def setUp(self):
+    self.tmp = tempfile.TemporaryDirectory()
+    self.store = Path(self.tmp.name)
+    self.data, self.md5 = put_image(self.store, "0.1.0", 5000, dev_type="ethlan")
+    (self.store / "ethlan" / "current").write_text("0.1.0\n")
+    self.net = FakeNet()
+    self.udp = FakeUdp()
+    self.core = ServerCore(ServerConfig(), self.store, self.net.publish,
+                           dev_types=("rtumio", "ethlan"),
+                           types={"ethlan": TypeConfig(1024, 0.005, "udp")},
+                           send_udp=self.udp.send)
+    with self.assertLogs("fwserver", "INFO"):
+      self.core.tick(0.0)
+
+  def tearDown(self):
+    self.tmp.cleanup()
+
+  def dg(self, text, now=0.0, addr=None):
+    self.core.on_datagram(text.encode(), addr or self.ADDR, now)
+
+  def req_text(self, missing, md5=None, device_id=None, frame_id=None):
+    first = min(missing)
+    bits = bytearray((5 - first + 7) // 8)
+    for i in missing:
+      bits[(i - first) >> 3] |= 1 << ((i - first) & 7)
+    return (f"FWU req ethlan/{frame_id or self.ID} p=2 id={device_id or self.ID} "
+            f"md5={md5 or self.md5} chunk=1024 from={first} miss={bits.hex()}")
+
+  def run_for(self, start, seconds, step=0.001):
+    t = start
+    while t < start + seconds:
+      self.core.tick(t)
+      t += step
+    return t
+
+  def test_no_mqtt(self):
+    self.assertEqual([t for t, _, _ in self.net.sent if "ethlan" in t], [])
+    self.assertNotIn(("fw/ethlan/req", 1), self.core.subscriptions())
+    self.assertIn(("fw/rtumio/req", 1), self.core.subscriptions())
+    self.core.on_message("fw/ethlan/req", self.req_text([0]).split(" ", 3)[3].encode(), 0.0)
+    self.run_for(0.0, 0.1)
+    self.assertEqual(self.net.sent, [])
+    self.assertEqual(self.udp.sent, [])
+
+  def test_poll_answered_once(self):
+    with self.assertLogs("fwserver", "INFO"):
+      self.dg(f"FWU poll ethlan/{self.ID}", 1.0)
+    self.dg(f"FWU poll ethlan/{self.ID}", 1.001)  # the PRP duplicate
+    info = protocol.info_payload("0.1.0", self.md5, 5000, 1024)
+    self.assertEqual(self.udp.take("info"),
+                     [(self.ADDR, f"FWU info ethlan/{self.ID} ".encode() + info)])
+    self.dg(f"FWU poll ethlan/{self.ID}", 61.0)
+    self.assertEqual(len(self.udp.take("info")), 1)
+
+  def test_poll_without_image(self):
+    (self.store / "ethlan" / "current").unlink()
+    with self.assertLogs("fwserver", "INFO"):
+      self.core.tick(60.0)
+      self.dg(f"FWU poll ethlan/{self.ID}", 60.0)
+    self.assertEqual(self.udp.sent, [])
+
+  def test_download_to_sender(self):
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.dg(self.req_text(range(5)), 0.0)
+      self.dg(self.req_text(range(5)), 0.0)  # duplicate: no second copy
+    self.assertTrue(any("kuldes indul" in m for m in cm.output))
+    self.run_for(0.0, 0.1)
+    sent = self.udp.take("data")
+    self.assertEqual({a for a, _ in sent}, {self.ADDR})
+    head = f"FWU data ethlan/{self.ID} ".encode()
+    chunks = [protocol.check_data(d[len(head):], self.md5, 1024, 5000) for _, d in sent]
+    self.assertEqual([i for i, _ in chunks], [0, 1, 2, 3, 4])
+    self.assertEqual(b"".join(d for _, d in chunks), self.data)
+    self.assertTrue(all(len(d) <= protocol.UDP_MAX for _, d in sent))
+
+  def test_pace_and_separate_devices(self):
+    other = ("10.0.0.6", 47100)
+    with self.assertLogs("fwserver", "INFO"):
+      self.dg(self.req_text(range(5)), 0.0)
+      self.dg(self.req_text([0, 1], device_id="10.0.0.6", frame_id="10.0.0.6"), 0.0, other)
+    self.run_for(0.0, 0.012)  # 0, 5, 10 ms: 3 chunks to each
+    sent = self.udp.take("data")
+    self.assertEqual(sum(a == self.ADDR for a, _ in sent), 3)
+    self.assertEqual(sum(a == other for a, _ in sent), 2)
+
+  def test_reply_to_latest_address(self):
+    new = ("10.0.0.5", 50000)
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.dg(self.req_text([0]), 0.0)
+      self.dg(self.req_text([1]), 0.0, new)
+    self.assertTrue(any("uj cim" in m for m in cm.output))
+    self.run_for(0.0, 0.02)
+    self.assertEqual({a for a, _ in self.udp.take("data")}, {new})
+
+  def test_stale_req_gets_info(self):
+    with self.assertLogs("fwserver", "INFO"):
+      self.dg(self.req_text([0], md5="0" * 32), 0.0)
+      self.dg(self.req_text([0], md5="0" * 32), 0.0)
+    self.assertEqual(len(self.udp.take("info")), 1)
+    self.run_for(0.0, 0.02)
+    self.assertEqual(self.udp.take("data"), [])
+
+  def test_dropped(self):
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.dg(self.req_text([0], device_id="10.0.0.9"), 0.0)     # id= is not the frame id
+      self.dg("FWU req ethlan/10.0.0.5 garbage", 0.0)
+      self.dg("FWU hello ethlan/10.0.0.5", 0.0)
+    self.assertEqual(len(cm.output), 3)
+    self.dg("FWU poll rtumio/10.0.0.5", 0.0)                    # not an udp type
+    self.run_for(0.0, 0.02)
+    self.assertEqual(self.udp.sent, [])
+
+  def test_too_long_not_sent(self):
+    long_id = "a" * 64
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.dg(self.req_text([0], device_id=long_id, frame_id=long_id), 0.0, ("10.0.0.7", 1))
+    self.assertTrue(any("datagram" in m and "1472" in m for m in cm.output))
+    self.run_for(0.0, 0.02)
+    self.assertEqual(self.udp.take("data"), [])
+
+  def test_source_check_and_allow(self):
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.dg(f"FWU poll ethlan/{self.ID}", 0.0, ("10.0.0.99", 47100))
+      self.dg(f"FWU poll ethlan/{self.ID}", 5.0, ("10.0.0.99", 47100))
+    self.assertEqual(sum("forrascim" in m for m in cm.output), 1)
+    self.assertEqual(len(self.udp.take("info")), 2)  # logged, not dropped
+    self.core.udp_allowed = lambda ip, port: port == 47100
+    with self.assertLogs("fwserver", "WARNING"):
+      self.dg(f"FWU poll ethlan/{self.ID}", 10.0, ("10.0.0.5", 5000))
+    self.dg(f"FWU poll ethlan/{self.ID}", 20.0, ("10.0.0.5", 5000))  # logged once
+    self.assertEqual(self.udp.sent, [])
+
+  def test_status_and_end(self):
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=run hw=MG-A v=0.0.9 md5={'1' * 32}", 0.0)
+      self.dg(self.req_text([0]), 0.0)
+      self.run_for(0.0, 0.02)
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=dl hw=MG-A md5={self.md5} got=5000 "
+              f"len=5000 miss=0", 1.0)
+      self.core.tick(31.0)
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=run hw=MG-A v=0.1.0 md5={self.md5}", 40.0)
+    self.assertTrue(any("ethlan/10.0.0.5: kuldes vege" in m for m in cm.output))
+    self.assertTrue(any("ethlan/10.0.0.5: FRISSITVE" in m for m in cm.output))
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=reboot hw=MG-A md5={self.md5}", 50.0)
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=reboot hw=MG-A md5={self.md5}", 50.0)
+    self.assertEqual(sum("ujraindul" in m for m in cm.output), 1)
+
+  def test_image_change_drops_pending(self):
+    with self.assertLogs("fwserver", "INFO"):
+      self.dg(self.req_text(range(5)), 0.0)
+      put_image(self.store, "0.2.0", 3000, salt=0x5A, dev_type="ethlan")
+      (self.store / "ethlan" / "current").write_text("0.2.0\n")
+      self.core.tick(60.0)
+    self.assertFalse(self.core.types["ethlan"].peers[self.ID].sender.pending)
 
 
 if __name__ == "__main__":

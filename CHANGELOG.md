@@ -45,8 +45,18 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
     `config.toml`-ba `[type.ethwan] chunk = 512` kell (*config.example.toml*)
   - a sikeres frissítést `reboot` status nélkül is felismeri: a `dl` utáni `run` az új
     MD5-tel (*docs/server.md*)
+- UDP-bemenet a protokoll UDP-keretezésével (fwupd D-008), és az `ethlan` eszköztípus (a
+  LAN-kártya, legfeljebb 0x3c000 bájtos kép) (*docs/server.md* „UDP”, DECISIONS.md D-009).
+  - új beállítás: `[udp] bind`, `allow`, `require_src_port`, és `[type.<típus>]
+    transport = "udp"`; `[udp]` nélkül nincs UDP, a működés változatlan
+  - az UDP-s típust MQTT-n nem jelenti be; az eszköz `poll`-jára és kérésére a feladó
+    címére válaszol, eszközönként külön küldendő halmazzal és ütemmel
+  - `tools/fw_e2e.py --udp`: próba UDP-n, a helyi gépen, bróker nélkül
 
 ### Changed
+
+- A megismételt `reboot` státuszt a szerver egyszer naplózza, és nem indítja újra az
+  újraindulásra várás idejét (*fwserver/core.py*).
 
 - **[TÖRÉS]** A szerver a protokoll 2. változatát beszéli
   (*/media/wrkvol/Projects/fwupd/docs/protokoll.md*, fwupd D-010; DECISIONS.md D-006):

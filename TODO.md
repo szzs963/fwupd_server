@@ -24,6 +24,9 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Ötletek, eldöntendő
 
+- A szerver bróker nélkül is fusson, ha csak UDP-s típus van (most a `[broker]` kötelező,
+  és a kapcsolódási hibát percenként naplózza; D-009). (2026-12-04)
+
 - A `fw_pack` a verziót a képből olvassa, ne kézzel kapja (most eltérhet a futó
   verziótól, D-007); előbb tisztázni, hogy a programinformációs tábla tartalmazza-e. (2026-12-04)
 

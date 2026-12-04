@@ -23,6 +23,9 @@ DEVICE_TYPES = {
   # WAN card (STM32F407VE), updated through its host (szzs_sys_mqtt_protocol D-005):
   # its app area is 0x3c000 (szzs_sw_eth_ksz8863_wan CMakeLists.txt LENGTH_OF_APPROM)
   "ethwan": 0x3C000,
+  # LAN card (STM32F407VE), directly over UDP (fwupd D-008): its app area is 0x3c000
+  # (szzs_sw_eth_ksz8863_lan CMakeLists.txt LENGTH_OF_APPROM)
+  "ethlan": 0x3C000,
 }
 
 # SemVer 2.0.0: X.Y.Z, optional pre-release (-dev) and build metadata (+unknown);

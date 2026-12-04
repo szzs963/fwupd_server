@@ -22,8 +22,15 @@ password = ""
 # stuck_timeout  = 120.0  # s elorehaladas nelkul: figyelmeztetes
 # reboot_timeout = 120.0  # s a 'reboot' utan a 'run'-ig
 
-# Eszkoztipusonkent eltero darabmeret es utem (rtumio, rtumsw, rtucsl, ethwan);
-# ami hianyzik, a [server] erteke:
+# UDP-bemenet (fwupd D-008; docs/server.md). Nelkule nincs UDP. A port a projekt
+# beallitasa (alapertelmezett nincs); a LAN-kartya ugyanerrol a portrol kuld.
+# [udp]
+# bind             = "0.0.0.0:47100"
+# allow            = ["10.0.0.0/8"]  # forrashalozatok; ures vagy hianyzik: barmi
+# require_src_port = false           # true: csak a szerver portjarol kuldott datagram
+
+# Eszkoztipusonkent eltero darabmeret, utem es szallitas (rtumio, rtumsw, rtucsl, ethwan,
+# ethlan); ami hianyzik, a [server] erteke, illetve transport = "mqtt":
 # ethwan (WAN card): the card accepts at most 512 byte chunks
 # [type.ethwan]
 # chunk          = 512
@@ -31,3 +38,9 @@ password = ""
 # [type.rtumio]
 # chunk          = 1024
 # chunk_interval = 0.15
+#
+# ethlan (LAN card): over UDP only, [udp] needed; chunk at most 1024
+# [type.ethlan]
+# transport      = "udp"
+# chunk          = 1024
+# chunk_interval = 0.003

@@ -1,8 +1,9 @@
 # szzs_sw_fw_server
 
 PC-oldali firmware-szerver, Python 3-ban: az MQTT-brókeren keresztül új firmware-t
-juttat az eszközökre (RTUM_IO, RTUM_SWITCH, RTUC_SLAVE, RTUC_MASTER),
-eszköztípusonként saját topic-ágon.
+juttat az eszközökre (RTUM_IO, RTUM_SWITCH, RTUC_SLAVE, RTUC_MASTER, a WAN-kártya),
+eszköztípusonként saját topic-ágon; a közvetlen UDP-s eszközökre (a LAN-kártya) UDP-n
+(D-009).
 
 A tervezett működés (a protokoll még alakul):
 

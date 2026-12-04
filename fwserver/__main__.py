@@ -1,4 +1,4 @@
-"""fw_server: firmware distribution over MQTT.
+"""fw_server: firmware distribution over MQTT, and over UDP if [udp] is configured.
 
 Run from the project root with the venv's Python (README.md):
 
@@ -11,7 +11,9 @@ import logging
 import logging.handlers
 import queue
 import signal
+import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -89,7 +91,7 @@ def make_client(cfg, inbox: queue.Queue, subscriptions: list, stopping: list):
     log.warning("nem sikerult kapcsolodni: %s:%d; ujraprobalas", cfg.host, cfg.port)
 
   def on_message(client, userdata, msg):
-    inbox.put((msg.topic, msg.payload))
+    inbox.put((msg.topic, msg.payload, None))
 
   client.on_connect = on_connect
   client.on_disconnect = on_disconnect
@@ -97,6 +99,30 @@ def make_client(cfg, inbox: queue.Queue, subscriptions: list, stopping: list):
   client.on_subscribe = on_subscribe
   client.on_message = on_message
   return client
+
+
+def open_udp(udp, inbox: queue.Queue, stopping: list):
+  """Bind the UDP socket; a reader thread puts ("udp", datagram, addr) into the inbox."""
+  family = socket.AF_INET6 if ":" in udp.host else socket.AF_INET
+  sock = socket.socket(family, socket.SOCK_DGRAM)
+  sock.bind((udp.host, udp.port))
+  sock.settimeout(0.5)
+
+  def reader():
+    while not stopping:
+      try:
+        datagram, addr = sock.recvfrom(2048)
+      except socket.timeout:
+        continue
+      except OSError as e:
+        if not stopping:
+          log.error("udp: olvasasi hiba: %s", e)
+          time.sleep(1.0)
+        continue
+      inbox.put(("udp", datagram, addr))
+
+  threading.Thread(target=reader, name="udp", daemon=True).start()
+  return sock
 
 
 def run(args) -> int:
@@ -135,15 +161,38 @@ def run(args) -> int:
   inbox = queue.Queue()
   holder = {}
 
+  stop = []
+  udp_sock = None
+  if cfg.udp is not None:
+    try:
+      udp_sock = open_udp(cfg.udp, inbox, stop)
+    except OSError as e:
+      log.error("udp: nem nyithato meg: %s:%d: %s", cfg.udp.host, cfg.udp.port, e)
+      return 1
+    log.info("udp: %s:%d, engedelyezett forras: %s%s", cfg.udp.host, cfg.udp.port,
+             ", ".join(str(n) for n in cfg.udp.allow) or "barmi",
+             ", csak a szerver portjarol" if cfg.udp.require_src_port else "")
+
+  def send_udp(datagram: bytes, addr: tuple) -> bool:
+    try:
+      udp_sock.sendto(datagram, addr)
+    except OSError as e:
+      log.warning("udp: kuldesi hiba %s:%d: %s", addr[0], addr[1], e)
+      return False
+    return True
+
   def publish(topic: str, payload: bytes, qos: int) -> bool:
     client = holder["client"]
     if not client.is_connected():
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
+  udp_types = [t for t, tc in cfg.types.items() if tc.transport == "udp"]
   core = ServerCore(cfg.server, store, publish, types=cfg.types, flip_byte=args.flip_byte,
-                    verify_sig=verify_sig)
-  stop = []
+                    verify_sig=verify_sig, send_udp=send_udp if udp_sock else None,
+                    udp_allowed=cfg.udp.allowed if cfg.udp else None)
+  if udp_types:
+    log.info("UDP-s tipusok (MQTT-n nincs bejelentes): %s", ", ".join(udp_types))
   client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
   holder["client"] = client
 
@@ -160,15 +209,20 @@ def run(args) -> int:
       core.tick(now)
       timeout = min(max(core.next_deadline() - time.monotonic(), 0.0), 1.0)
       try:
-        topic, payload = inbox.get(timeout=timeout)
+        topic, payload, addr = inbox.get(timeout=timeout)
       except queue.Empty:
         continue
-      core.on_message(topic, payload, time.monotonic())
+      if addr is None:
+        core.on_message(topic, payload, time.monotonic())
+      else:
+        core.on_datagram(payload, addr, time.monotonic())
   finally:
     stop.append(1)
     log.info("fw_server leall")
     client.disconnect()
     client.loop_stop()
+    if udp_sock is not None:
+      udp_sock.close()
   return 0
 
 

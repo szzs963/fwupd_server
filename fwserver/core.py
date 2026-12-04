@@ -8,9 +8,13 @@ The behaviour follows /media/wrkvol/Projects/fwupd/docs/protokoll.md, "A szerver
   chunk size and the pace are per device type, [type.<type>]);
 - 'status' messages are logged; stuck downloads and reboots without a
   following 'run' are reported.
+A type with transport "udp" (fwupd D-008) is not announced on MQTT: a device polls, the
+'info' and the 'data' go to the sender's address, with a pending set and pace per
+device.
 Several server instances on one type branch are not guarded against (D-003).
 """
 
+import ipaddress
 import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -25,9 +29,34 @@ from .store import Image, StoreError, current_version, load_image
 log = logging.getLogger("fwserver")
 
 INFO_RETRY = 1.0  # s, retry of an announcement that could not be sent
+# s: a datagram usually arrives twice (the LAN card is PRP-lite, fwupd D-008); an
+# 'info' to the same device is sent once within this time
+UDP_DUP_WINDOW = 1.0
 
 # publish(topic, payload, qos) -> True if handed to the broker connection
 Publish = Callable[[str, bytes, int], bool]
+# send_udp(datagram, (ip, port)) -> True if handed to the socket
+SendUdp = Callable[[bytes, tuple], bool]
+
+
+@dataclass
+class Sender:
+  """The chunks to send to one destination: the MQTT data topic of a type (shared by
+  all its devices), or one UDP device."""
+  pending: set = field(default_factory=set)
+  cursor: int = 0
+  next_send: float = 0.0
+  last_req: float | None = None
+  emptied: float | None = None    # when the last pending chunk went out
+  serving: bool = False
+
+
+@dataclass
+class UdpPeer:
+  addr: tuple                     # (ip, port) of the last datagram: the replies go here
+  sender: Sender = field(default_factory=Sender)
+  last_info: float | None = None  # duplicate filter
+  ip_warned: str = ""             # source ip already reported as not matching the id
 
 
 @dataclass
@@ -35,15 +64,12 @@ class TypeState:
   dev_type: str
   chunk: int = 512
   chunk_interval: float = 0.15
+  transport: str = "mqtt"
   image: Image | None = None
   problem: str | None = None      # last store problem, logged once
-  pending: set = field(default_factory=set)
-  cursor: int = 0
   next_info: float = 0.0
-  next_send: float = 0.0
-  last_req: float | None = None
-  emptied: float | None = None    # when the last pending chunk went out
-  serving: bool = False
+  mqtt: Sender = field(default_factory=Sender)
+  peers: dict = field(default_factory=dict)  # udp: device id -> UdpPeer
 
 
 @dataclass
@@ -64,7 +90,8 @@ class ServerCore:
   def __init__(self, cfg: ServerConfig, store: Path, publish: Publish,
                dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None,
                verify_sig: Callable[[bytes, str], None] | None = None,
-               types: dict | None = None):
+               types: dict | None = None, send_udp: SendUdp | None = None,
+               udp_allowed: Callable[[str, int], bool] | None = None):
     self.cfg = cfg
     # checks the image signature; None: unsigned images are announced too
     self.verify_sig = verify_sig
@@ -78,7 +105,12 @@ class ServerCore:
     self.types = {}
     for t in dev_types:
       tc = types.get(t) or TypeConfig(cfg.chunk, cfg.chunk_interval)
-      self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval)
+      self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval, tc.transport)
+      if tc.transport == "udp" and send_udp is None:
+        raise ValueError(f"{t}: UDP-s tipus, de nincs UDP-kimenet")
+    self.send_udp = send_udp
+    self.udp_allowed = udp_allowed or (lambda ip, port: True)
+    self.denied = set()  # source (ip, port) pairs not allowed, logged once
     self.devices = {}  # (type, device id) -> Device
 
   # --- topics ----------------------------------------------------------
@@ -87,7 +119,9 @@ class ServerCore:
     """(topic, qos) pairs the MQTT layer has to subscribe to."""
     p = self.cfg.topic_prefix
     subs = []
-    for t in self.types:
+    for t, ts in self.types.items():
+      if ts.transport != "mqtt":
+        continue
       subs.append((protocol.topic(p, t, "req"), 1))
       subs.append((protocol.status_topic(p, t), 0))
     return subs
@@ -109,8 +143,9 @@ class ServerCore:
 
   def _clear_image(self, ts: TypeState) -> None:
     ts.image = None
-    ts.pending.clear()
-    ts.serving = False
+    ts.mqtt = Sender()
+    for peer in ts.peers.values():
+      peer.sender = Sender()
 
   def refresh(self, ts: TypeState) -> None:
     """Follow <type>/current; called before every announcement."""
@@ -144,7 +179,6 @@ class ServerCore:
                ts.image.version, image.version)
     self._clear_image(ts)
     ts.image = image
-    ts.cursor = 0
     self._set_problem(ts, None)
     log.info("%s: aktualis kep: v=%s md5=%s len=%d chunk=%d", ts.dev_type, image.version,
              image.md5, len(image.data), ts.chunk)
@@ -157,9 +191,16 @@ class ServerCore:
       log.debug("ismeretlen topic: %s", topic_name)
       return
     ts = self.types[parts[1]]
+    if ts.transport != "mqtt":
+      log.debug("UDP-s tipus MQTT-n: %s", topic_name)
+      return
     try:
       if len(parts) == 3 and parts[2] == "req":
-        self._on_req(ts, protocol.parse_req(payload), now)
+        req = protocol.parse_req(payload)
+        missing = self._check_req(ts, req, req.device_id)
+        if missing is not None:
+          self._add(ts.mqtt, missing, now, f"{ts.dev_type}: kuldes indul ({req.device_id} "
+                    f"keri, {len(missing)} darab)")
       elif len(parts) == 4 and parts[3] == "status":
         self._on_status(ts, protocol.parse_status(topic_name, payload), now)
       else:
@@ -167,36 +208,136 @@ class ServerCore:
     except ProtocolError as e:
       log.warning("%s: hibas uzenet (%s): %s", topic_name, e, payload[:120])
 
-  def _on_req(self, ts: TypeState, req: protocol.Request, now: float) -> None:
+  def _check_req(self, ts: TypeState, req: protocol.Request, who: str) -> list | None:
+    """The missing chunk indexes of a valid req for the current image, else None (logged)."""
     img = ts.image
     if img is None:
-      log.info("%s: req %s-tol, de nincs bejelentett kep", ts.dev_type, req.device_id)
-      return
+      log.info("%s: req %s-tol, de nincs bejelentett kep", ts.dev_type, who)
+      return None
     if req.md5 != img.md5:
-      log.info("%s: req %s-tol mas kepre (md5=%s), eldobva", ts.dev_type,
-               req.device_id, req.md5)
-      return
+      log.info("%s: req %s-tol mas kepre (md5=%s), eldobva", ts.dev_type, who, req.md5)
+      return None
     if req.chunk != ts.chunk:
       log.warning("%s: req %s-tol chunk=%d, a szervere %d, eldobva", ts.dev_type,
-                  req.device_id, req.chunk, ts.chunk)
-      return
+                  who, req.chunk, ts.chunk)
+      return None
     count = protocol.n_chunks(len(img.data), ts.chunk)
     # the window must start inside the image, and its last byte must hold a chunk of it
     # (bits after the last chunk are ignored)
     if req.first >= count or req.first + 8 * (len(req.missing) - 1) >= count:
       log.warning("%s: req %s-tol: az ablak (from=%d, %d bajt) a kepen kivul (%d darab), "
-                  "eldobva", ts.dev_type, req.device_id, req.first, len(req.missing), count)
-      return
+                  "eldobva", ts.dev_type, who, req.first, len(req.missing), count)
+      return None
     missing = req.missing_indexes(count)
-    ts.pending.update(missing)
-    ts.last_req = now
-    log.debug("%s: req %s: from=%d, %d darab hianyzik", ts.dev_type, req.device_id,
-              req.first, len(missing))
-    if not ts.serving and ts.pending:
-      ts.serving = True
-      ts.next_send = now
-      log.info("%s: kuldes indul (%s keri, %d darab)", ts.dev_type, req.device_id,
-               len(missing))
+    log.debug("%s: req %s: from=%d, %d darab hianyzik", ts.dev_type, who, req.first,
+              len(missing))
+    return missing
+
+  def _add(self, sender: Sender, missing: list, now: float, start_text: str) -> None:
+    sender.pending.update(missing)
+    sender.last_req = now
+    if not sender.serving and sender.pending:
+      sender.serving = True
+      sender.next_send = now
+      log.info("%s", start_text)
+
+  # --- incoming over UDP (fwupd D-008) -------------------------------------
+
+  def on_datagram(self, datagram: bytes, addr: tuple, now: float) -> None:
+    ip, port = addr[0], addr[1]
+    if not self.udp_allowed(ip, port):
+      if (ip, port) not in self.denied:
+        self.denied.add((ip, port))
+        log.warning("udp %s:%d: nem engedelyezett forras ([udp] allow, require_src_port), "
+                    "eldobva", ip, port)
+      return
+    try:
+      fr = protocol.parse_frame(datagram)
+    except ProtocolError as e:
+      log.warning("udp %s:%d: hibas keret (%s): %s", ip, port, e, datagram[:120])
+      return
+    ts = self.types.get(fr.dev_type)
+    if ts is None or ts.transport != "udp":
+      log.debug("udp %s:%d: nem UDP-s tipus: %s", ip, port, fr.dev_type)
+      return
+    name = f"{ts.dev_type}/{fr.device_id}"
+    peer = ts.peers.get(fr.device_id)
+    if peer is None:
+      peer = ts.peers[fr.device_id] = UdpPeer(addr)
+      log.info("%s: udp %s:%d", name, ip, port)
+    elif peer.addr != addr:
+      log.info("%s: uj cim: udp %s:%d (volt: %s:%d)", name, ip, port, *peer.addr[:2])
+      peer.addr = addr
+    self._check_source(peer, fr.device_id, ip, name)
+    try:
+      if fr.kind == "poll":
+        self._udp_info(ts, peer, fr.device_id, now)
+      elif fr.kind == "req":
+        self._udp_req(ts, peer, fr.device_id, protocol.parse_req(fr.content), now)
+      else:
+        self._on_status(ts, protocol.parse_status_payload(fr.device_id, fr.content), now)
+    except ProtocolError as e:
+      log.warning("%s: hibas %s (%s): %s", name, fr.kind, e, fr.content[:120])
+
+  def _check_source(self, peer: UdpPeer, device_id: str, ip: str, name: str) -> None:
+    """An id that is an ip address (ethlan: the fixed ip) should be the source address."""
+    try:
+      id_ip = ipaddress.ip_address(device_id)
+    except ValueError:
+      return
+    if id_ip != ipaddress.ip_address(ip) and peer.ip_warned != ip:
+      peer.ip_warned = ip
+      log.warning("%s: a forrascim (%s) nem az azonosito (NAT vagy hibas beallitas?)",
+                  name, ip)
+
+  def _udp_info(self, ts: TypeState, peer: UdpPeer, device_id: str, now: float) -> None:
+    img = ts.image
+    if img is None:
+      return  # no image: no answer (fwupd D-008)
+    if peer.last_info is not None and now - peer.last_info < UDP_DUP_WINDOW:
+      return
+    payload = protocol.info_payload(img.version, img.md5, len(img.data), ts.chunk, img.sig)
+    if self._udp_out(ts, device_id, peer.addr, "info", payload):
+      peer.last_info = now
+
+  def _udp_req(self, ts: TypeState, peer: UdpPeer, device_id: str, req: protocol.Request,
+               now: float) -> None:
+    name = f"{ts.dev_type}/{device_id}"
+    if req.device_id != device_id:
+      log.warning("%s: a req id=%s mezoje nem a keret azonositoja, eldobva", name,
+                  req.device_id)
+      return
+    if ts.image is not None and req.md5 != ts.image.md5:
+      # no poll while downloading: the device learns of the new image from this info
+      log.info("%s: req mas kepre (md5=%s): info az aktualissal", name, req.md5)
+      self._udp_info(ts, peer, device_id, now)
+      return
+    missing = self._check_req(ts, req, name)
+    if missing is None:
+      return
+    size = self._data_frame_max(ts, device_id)
+    if size > protocol.UDP_MAX:
+      log.warning("%s: a data datagram %d B lenne (legfeljebb %d), a req eldobva", name,
+                  size, protocol.UDP_MAX)
+      return
+    self._add(peer.sender, missing, now, f"{name}: kuldes indul (udp {peer.addr[0]}:"
+              f"{peer.addr[1]}, {len(missing)} darab)")
+
+  def _data_frame_max(self, ts: TypeState, device_id: str) -> int:
+    """The length of the longest data datagram: a full chunk with the largest index."""
+    last = protocol.n_chunks(len(ts.image.data), ts.chunk) - 1
+    payload = protocol.data_payload(ts.image.md5, last, ts.chunk, bytes(ts.chunk))
+    return len(protocol.frame("data", ts.dev_type, device_id, payload))
+
+  def _udp_out(self, ts: TypeState, device_id: str, addr: tuple, kind: str,
+               payload: bytes) -> bool:
+    datagram = protocol.frame(kind, ts.dev_type, device_id, payload)
+    if len(datagram) > protocol.UDP_MAX:
+      # data is checked at the req already; dropped, not retried
+      log.error("%s/%s: %s datagram %d B, nem kuldom", ts.dev_type, device_id, kind,
+                len(datagram))
+      return True
+    return self.send_udp(datagram, addr)
 
   def _on_status(self, ts: TypeState, st: protocol.Status, now: float) -> None:
     dev = self.devices.setdefault((ts.dev_type, st.device_id), Device())
@@ -247,8 +388,9 @@ class ServerCore:
       if changed:
         log.info("%s: letoltes md5=%s", name, md5)
     elif st.state == "reboot":
-      dev.reboot_md5, dev.reboot_at, dev.dl_md5 = md5, now, ""
-      log.info("%s: ujraindul az uj keppel (md5=%s)", name, md5)
+      if changed:  # a repeated status (UDP: PRP duplicate) does not restart the wait
+        dev.reboot_md5, dev.reboot_at, dev.dl_md5 = md5, now, ""
+        log.info("%s: ujraindul az uj keppel (md5=%s)", name, md5)
     elif st.state == "bad":
       log.warning("%s: hibas kep md5=%s why=%s", name, md5, st.fields.get("why", "?"))
     elif changed:
@@ -262,42 +404,53 @@ class ServerCore:
       if now >= ts.next_info:
         self.refresh(ts)
         ts.next_info = now + self.cfg.info_interval
-        if ts.image is not None:
+        if ts.image is not None and ts.transport == "mqtt":
           img = ts.image
           if not self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
                               protocol.info_payload(img.version, img.md5, len(img.data),
                                                     ts.chunk, img.sig), 0):
             # not connected (e.g. at start): do not wait a whole period
             ts.next_info = now + INFO_RETRY
-      self._send(ts, now)
-      # idle counts from the later of the last req and the last chunk sent: sending a
-      # big window can take longer than idle_timeout, and the device asks again only
-      # after the window is complete
-      if ts.serving and not ts.pending and ts.last_req is not None:
-        idle_since = max(ts.last_req, ts.emptied or 0.0)
-        if now - idle_since >= self.cfg.idle_timeout:
-          ts.serving = False
-          log.info("%s: kuldes vege (%.0f s ota nincs req)", ts.dev_type, now - idle_since)
+      if ts.transport == "mqtt":
+        topic = protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data")
+        self._send(ts, ts.mqtt, now, lambda p: self.publish(topic, p, 0))
+        self._idle(ts.mqtt, now, ts.dev_type)
+      else:
+        for device_id, peer in ts.peers.items():
+          self._send(ts, peer.sender, now, lambda p: self._udp_out(ts, device_id, peer.addr,
+                                                                   "data", p))
+          self._idle(peer.sender, now, f"{ts.dev_type}/{device_id}")
     self._supervise(now)
 
-  def _send(self, ts: TypeState, now: float) -> None:
-    if not ts.pending or ts.image is None or now < ts.next_send:
+  def _idle(self, sender: Sender, now: float, name: str) -> None:
+    # idle counts from the later of the last req and the last chunk sent: sending a
+    # big window can take longer than idle_timeout, and the device asks again only
+    # after the window is complete
+    if sender.serving and not sender.pending and sender.last_req is not None:
+      idle_since = max(sender.last_req, sender.emptied or 0.0)
+      if now - idle_since >= self.cfg.idle_timeout:
+        sender.serving = False
+        log.info("%s: kuldes vege (%.0f s ota nincs req)", name, now - idle_since)
+
+  def _send(self, ts: TypeState, sender: Sender, now: float,
+            out: Callable[[bytes], bool]) -> None:
+    if not sender.pending or ts.image is None or now < sender.next_send:
       return
-    later = [i for i in ts.pending if i >= ts.cursor]
-    idx = min(later) if later else min(ts.pending)
+    later = [i for i in sender.pending if i >= sender.cursor]
+    idx = min(later) if later else min(sender.pending)
     chunk = ts.chunk
     offset = idx * chunk
     payload = protocol.data_payload(ts.image.md5, idx, chunk,
                                     ts.image.data[offset:offset + chunk])
-    if self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data"), payload, 0):
-      ts.pending.discard(idx)
-      ts.cursor = idx + 1
-      if not ts.pending:
-        ts.emptied = now
+    if out(payload):
+      sender.pending.discard(idx)
+      sender.cursor = idx + 1
+      if not sender.pending:
+        sender.emptied = now
     # no catching up after a pause: the pace protects the devices' buffers
-    ts.next_send = max(ts.next_send + ts.chunk_interval, now)
-    if ts.next_send <= now:
-      ts.next_send = now + ts.chunk_interval
+    sender.next_send = max(sender.next_send + ts.chunk_interval, now)
+    if sender.next_send <= now:
+      sender.next_send = now + ts.chunk_interval
 
   def _supervise(self, now: float) -> None:
     for (dev_type, device_id), dev in self.devices.items():
@@ -316,5 +469,7 @@ class ServerCore:
   def next_deadline(self) -> float:
     """The earliest time tick() has something to do."""
     times = [ts.next_info for ts in self.types.values()]
-    times += [ts.next_send for ts in self.types.values() if ts.pending]
+    for ts in self.types.values():
+      senders = [ts.mqtt] + [peer.sender for peer in ts.peers.values()]
+      times += [s.next_send for s in senders if s.pending]
     return min(times)

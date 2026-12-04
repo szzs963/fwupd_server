@@ -232,3 +232,39 @@ jellemzően 25–30 karakteresek, és a régi fwupd-s eszközök kifutnak).
 **Következmények:** a fwupd 0.2.0-ig fordult eszközök (a 2026-12-04-i padképek) 23
 karakternél hosszabb verziót most is elutasítanak; ezekhez próbán rövidebb verzió kell. Ha
 a fwupd a korlátot változtatja, a `VERSION_MAX`-ot vele együtt kell módosítani.
+
+## D-009: UDP-bemenet ugyanabban a szerverben; a szállítás típusonként (2026-12-04)
+
+**Állapot:** elfogadva (a fwupd munkamenetével egyeztetve; a protokoll: fwupd D-008, fwupd `b2b5244`)
+
+**Helyzet:** a fwupd D-004 és D-008 szerint a közvetlen UDP-s eszközök (első: a
+MasterGood LAN-kártyája, `ethlan`) UDP-n frissülnek, ugyanazzal a szerverrel. Az eszköz
+kérdez (`poll`), a szerver a feladó címére válaszol; minden datagram jellemzően kétszer
+érkezik (PRP-lite); a datagram legfeljebb 1472 B.
+
+**Döntés:**
+- Egy UDP-socket (`[udp] bind`) ugyanabban a folyamatban és ugyanazzal a `core.py`-jal,
+  mint az MQTT. A szállítást típusonként a `[type.<típus>] transport` adja (`mqtt` vagy
+  `udp`); az UDP-s típus MQTT-n nem jelenik meg, és egy típus nem megy mindkettőn.
+- UDP-n eszközönként (típus, azonosító) külön küldendő halmaz és ütem; a cél a legutóbbi
+  datagram feladója.
+- Kettőzésszűrés: a halmaz miatt a `req`-re nem kell; az `info`-ra eszközönként 1 s;
+  a `status`-ra a meglévő változásfigyelés.
+- Forrásszűrés: IP-alapú `allow` (alapból ki); a forrásport-szűrés (`require_src_port`)
+  opció, alapból ki.
+
+**Indoklás és elvetett lehetőségek:**
+- Közös küldendő halmaz UDP-n nem lehet: nincs üzenetszórás, a darabot címenként kell
+  elküldeni.
+- Elvetve: külön UDP-szerverfolyamat — a tár, a képbetöltés és az állapotnapló
+  ugyanaz; két folyamat ugyanazt a típust is kiszolgálhatná (D-003).
+- Elvetve: egy típus mindkét szállításon — nincs rá eszköz; az MQTT-s `info` UDP-s típusra
+  csak fölösleges forgalom (és a kép tartalmát is szétküldené).
+- Az `allow` azért kell, mert egy hamis feladójú, kb. 230 B-os `req` akár 512 × 1435 B
+  választ indíthat egy idegen címre (visszaverődés); zárt LAN-on alapból ki.
+- A forrásport-szűrés NAT mögött hibás volna (a port változik), ezért csak opció; a
+  LAN-kártya P-ről P-re küld (fwupd D-008, a felhasználó döntése), rá bekapcsolható.
+
+**Következmények:** egy UDP-s típushoz `[udp]` kell, különben a szerver nem indul. A
+szerver MQTT nélkül nem fut (a `[broker]` kötelező); UDP-only telepítéshez ezt
+később oldani kell (`TODO.md`).

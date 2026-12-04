@@ -1,6 +1,7 @@
 # A szerver
 
-A szerver az MQTT-brókeren át juttatja ki a firmware-tárban kijelölt képeket. A
+A szerver az MQTT-brókeren át, illetve UDP-n (ha be van állítva) juttatja ki a
+firmware-tárban kijelölt képeket. A
 protokoll gazdája az eszközoldal, a közös fwupd modul: `/media/wrkvol/Projects/fwupd/docs/protokoll.md`, 2. változat
 (`p=2`; a topicok, az üzenetek, az eszköz állapotgépe); ez a leírás csak a szerver működését és
 beállításait írja le.
@@ -35,7 +36,8 @@ Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vag
 
 ## Működés
 
-Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`):
+Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`, `ethlan`; az UDP-s típus
+eltéréseit lásd lent, „UDP”):
 
 - **Bejelentés:** `info_interval`-onként (60 s) újraolvassa a `<típus>/current`-et, és
   ha van érvényes kép, elküldi az `info`-t (QoS 0, retain nélkül). Ha nincs kapcsolat
@@ -75,6 +77,33 @@ Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`):
 
 A többszörös futás ellen a szerver nem védekezik (DECISIONS.md D-003).
 
+## UDP
+
+A `transport = "udp"` típus (első: `ethlan`, a LAN-kártya) a protokoll UDP-keretezését
+beszéli (`/media/wrkvol/Projects/fwupd/docs/protokoll.md` „UDP-keretezés”, fwupd D-008;
+DECISIONS.md D-009): `FWU <fajta> <típus>/<eszközazonosító>[ <üzenet>]`. A szerver egy
+socketen fogad (`[udp] bind`), ugyanabban a folyamatban, mint az MQTT. Eltérések:
+
+- **Nincs bejelentés MQTT-n**, és a típus topicjaira nem iratkozik fel. Az eszköz kérdez
+  (`poll`); ha a típusnak van képe, az `info` a feladó címére (IP, port) megy, különben
+  nincs válasz.
+- **Eszközönként külön küldendő halmaz és ütem** (`chunk_interval` eszközönként); a
+  `data` a legutóbbi datagram feladójának megy (ha a cím változik, a napló jelzi). A
+  küldés vége eszközönként, `idle_timeout` után.
+- **Kettőzés** (a LAN-kártya PRP-lite, minden datagram jellemzően kétszer jön): a
+  kettőzött `req` nem okoz kétszeres küldést (halmaz), egy eszköznek 1 s-on belül
+  legfeljebb egy `info` megy, a kettőzött `status` egyszer naplózódik.
+- **Nem aktuális képre szóló `req`:** `info` megy rá az aktuális képpel (letöltés közben
+  nincs `poll`, az eszköz ebből tudja meg, hogy a kép változott).
+- **Eldobja és naplózza:** a `req`-et, ha az `id=` nem a keret azonosítója, vagy ha a
+  leghosszabb `data`-datagram 1472 B-nál hosszabb lenne (1024-es darabbal az azonosító
+  így legfeljebb kb. 49 karakter); a hibás keretet; a nem engedélyezett forrást
+  (`allow`, `require_src_port`; forrásonként egyszer naplózva). Nem UDP-s típus
+  datagramját csendben eldobja (`--debug`-gal naplózza).
+- **Forráscím:** ha az eszközazonosító IP-cím (`ethlan`: a kártya fix IP-je), és nem
+  egyezik a feladó IP-jével, figyelmeztet (NAT vagy hibás beállítás), de válaszol.
+- A `status` ugyanúgy naplózódik, mint MQTT-n (`FRISSITVE`, `HARDVERCSERE` stb.).
+
 ## Beállítások: `<adatgyökér>/config.toml`
 
 Minta: `config.example.toml`. **A fájl a bróker jelszavát tartalmazza**: gitben nincs,
@@ -96,6 +125,10 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `stuck_timeout` | 120.0 | s előrehaladás nélkül: figyelmeztetés |
 | `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
 | `[type.<típus>] chunk`, `chunk_interval` | a `[server]` értéke | eszköztípusonként eltérő darabméret és ütem (DECISIONS.md D-006) |
+| `[type.<típus>] transport` | `mqtt` | `udp`: a típus UDP-n megy (kell hozzá `[udp]`; `chunk` legfeljebb 1024) |
+| `[udp] bind` | nincs (nincs UDP) | `"cím:port"`, pl. `"0.0.0.0:47100"`; alapértelmezett port nincs |
+| `[udp] allow` | üres: bármi | forráshálózatok listája, pl. `["10.0.0.0/8"]` |
+| `[udp] require_src_port` | `false` | `true`: csak a szerver portjáról küldött datagram (a LAN-kártya P-ről P-re küld; NAT mögött nem használható) |
 
 A `chunk` egy kép kiszolgálása közben nem változik: a szerver induláskor olvassa be.
 
@@ -111,6 +144,12 @@ kép hibátlan, és a szerver naplózza a frissítést (kb. 10 s).
 ~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py [--data DIR] [--drop N] [--size B]
 ```
 
+`--udp [--port P]`: ugyanez UDP-n, `ethlan` típusként, a 127.0.0.1-en (`allow`
+127.0.0.0/8); brókert nem használ (a generált `config.toml` egy nem használt címet ad meg,
+a szerver kapcsolódási figyelmeztetései ezért várhatók). Az eszköz `poll`-lal kezd, és
+minden datagramot kétszer küld, mint a PRP-s kártya. A kimenet a legnagyobb kapott
+datagramot is mutatja (`max_dgram`).
+
 A kép szándékosan mesterséges: a valódi kép a bróker jelszavát is viszi, és aki a
 `data` topicra feliratkozik, megkapja. Az első eredmény:
 `docs/notes/2026-12-02-e2e-proba.md`.
@@ -124,8 +163,8 @@ A konzolra és a `<adatgyökér>/log/fw_server.log`-ba (1 MB, 5 régi példány)
 
 | Modul | Feladat |
 |---|---|
-| `fwserver/__main__.py` | indítás, MQTT (paho-mqtt), napló |
-| `fwserver/core.py` | a szerver logikája MQTT nélkül (tesztelhető) |
+| `fwserver/__main__.py` | indítás, MQTT (paho-mqtt), UDP-socket, napló |
+| `fwserver/core.py` | a szerver logikája MQTT és socket nélkül (tesztelhető) |
 | `fwserver/protocol.py` | az üzenetek felépítése és feldolgozása |
 | `fwserver/crc.py` | CRC-32/MPEG-2 |
 | `fwserver/config.py` | a `config.toml` beolvasása és ellenőrzése |

@@ -4,6 +4,7 @@ The file holds the broker password: never print or log its content.
 Template: config.example.toml.
 """
 
+import ipaddress
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,11 +45,38 @@ class ServerConfig:
   reboot_timeout: float = 120.0  # s to wait for 'run' after 'reboot'
 
 
+TRANSPORTS = ("mqtt", "udp")
+UDP_CHUNK_MAX = 1024  # a data datagram must fit 1472 bytes (fwupd protokoll.md, D-008)
+
+
 @dataclass(frozen=True)
 class TypeConfig:
   """Per device type transfer settings: [type.<type>], defaults from [server]."""
   chunk: int = 512
   chunk_interval: float = 0.15
+  transport: str = "mqtt"  # mqtt: topics on the broker; udp: FWU datagrams ([udp])
+
+
+@dataclass(frozen=True)
+class UdpConfig:
+  """[udp]: the UDP input (fwupd D-008); without the section there is no UDP."""
+  host: str
+  port: int
+  allow: tuple = ()  # source networks (ipaddress.ip_network); empty: any source
+  # only datagrams sent from the server's own port (the MasterGood LAN card sends P -> P,
+  # fwupd D-008); off by default: behind NAT the source port changes
+  require_src_port: bool = False
+
+  def allowed(self, ip: str, port: int) -> bool:
+    if self.require_src_port and port != self.port:
+      return False
+    if not self.allow:
+      return True
+    try:
+      addr = ipaddress.ip_address(ip)
+    except ValueError:
+      return False
+    return any(addr in net for net in self.allow)
 
 
 @dataclass(frozen=True)
@@ -56,6 +84,7 @@ class Config:
   broker: BrokerConfig
   server: ServerConfig
   types: dict = field(default_factory=dict)  # type -> TypeConfig, only the configured ones
+  udp: UdpConfig | None = None
 
   def type_config(self, dev_type: str) -> TypeConfig:
     return self.types.get(dev_type) or TypeConfig(self.server.chunk,
@@ -92,13 +121,14 @@ def load(path: Path) -> Config:
     raise ConfigError(f"nincs konfiguracio: {path} (minta: config.example.toml)") from e
   except (OSError, tomllib.TOMLDecodeError) as e:
     raise ConfigError(f"{path}: nem olvashato: {e}") from e
-  unknown = set(raw) - {"broker", "server", "type"}
+  unknown = set(raw) - {"broker", "server", "type", "udp"}
   if unknown:
     raise ConfigError(f"{path}: ismeretlen szakasz: {', '.join(sorted(unknown))}")
   try:
     broker = _section(raw, "broker", BrokerConfig, required=("host",))
     server = _section(raw, "server", ServerConfig)
     types = _types(raw.get("type", {}), server)
+    udp = _udp(raw["udp"]) if "udp" in raw else None
   except ConfigError as e:
     raise ConfigError(f"{path}: {e}") from e
   for name, tc in [("server", server)] + [(f"type.{t}", c) for t, c in types.items()]:
@@ -106,6 +136,14 @@ def load(path: Path) -> Config:
       raise ConfigError(f"{path}: [{name}] chunk: {CHUNK_SIZES} egyike kell")
     if tc.chunk_interval <= 0:
       raise ConfigError(f"{path}: [{name}] chunk_interval: pozitiv kell")
+  for t, tc in types.items():
+    if tc.transport not in TRANSPORTS:
+      raise ConfigError(f"{path}: [type.{t}] transport: {' vagy '.join(TRANSPORTS)} kell")
+    if tc.transport == "udp":
+      if udp is None:
+        raise ConfigError(f"{path}: [type.{t}] transport = udp, de nincs [udp] szakasz")
+      if tc.chunk > UDP_CHUNK_MAX:
+        raise ConfigError(f"{path}: [type.{t}] chunk: UDP-n legfeljebb {UDP_CHUNK_MAX}")
   if not 0 < broker.port < 65536:
     raise ConfigError(f"{path}: [broker] port: hibas")
   if not server.topic_prefix or any(c in server.topic_prefix for c in "/+#"):
@@ -114,7 +152,7 @@ def load(path: Path) -> Config:
               "reboot_timeout"):
     if getattr(server, key) <= 0:
       raise ConfigError(f"{path}: [server] {key}: pozitiv kell")
-  return Config(broker, server, types)
+  return Config(broker, server, types, udp)
 
 
 def _types(raw: dict, server: ServerConfig) -> dict:
@@ -127,6 +165,33 @@ def _types(raw: dict, server: ServerConfig) -> dict:
       raise ConfigError(f"[{name}]: ismeretlen eszkoztipus ({', '.join(DEVICE_TYPES)})")
     if not isinstance(sec, dict):
       raise ConfigError(f"[{name}]: nem tablazat")
-    merged = {"chunk": server.chunk, "chunk_interval": server.chunk_interval, **sec}
+    merged = {"chunk": server.chunk, "chunk_interval": server.chunk_interval,
+              "transport": "mqtt", **sec}
     types[dev_type] = _section({name: merged}, name, TypeConfig)
   return types
+
+
+def _udp(sec) -> UdpConfig:
+  """[udp] bind = "host:port", allow = ["10.0.0.0/8", ...]."""
+  if not isinstance(sec, dict):
+    raise ConfigError("[udp]: nem tablazat")
+  unknown = set(sec) - {"bind", "allow", "require_src_port"}
+  if unknown:
+    raise ConfigError(f"[udp]: ismeretlen kulcs: {', '.join(sorted(unknown))}")
+  bind = sec.get("bind")
+  if not isinstance(bind, str):
+    raise ConfigError("[udp] bind: \"cim:port\" kell")
+  host, sep, port = bind.rpartition(":")
+  if not sep or not host or not port.isdigit() or not 0 < int(port) < 65536:
+    raise ConfigError(f"[udp] bind: hibas: {bind!r} (\"cim:port\" kell)")
+  allow = sec.get("allow", [])
+  if not isinstance(allow, list) or not all(isinstance(a, str) for a in allow):
+    raise ConfigError("[udp] allow: halozatok listaja kell (pl. [\"10.0.0.0/8\"])")
+  try:
+    nets = tuple(ipaddress.ip_network(a) for a in allow)
+  except ValueError as e:
+    raise ConfigError(f"[udp] allow: hibas halozat: {e}") from e
+  same_port = sec.get("require_src_port", False)
+  if not isinstance(same_port, bool):
+    raise ConfigError("[udp] require_src_port: bool kell")
+  return UdpConfig(host, int(port), nets, same_port)

@@ -2,7 +2,8 @@
 
 The protocol is owned by the device side: /media/wrkvol/Projects/fwupd/docs/protokoll.md
 (version 2, fwupd D-010). Every message is text: space separated key=value pairs in a
-fixed order, the first one is p=2; hex is lower case.
+fixed order, the first one is p=2; hex is lower case.  Over UDP one datagram carries one
+message in a frame: FWU <kind> <type>/<device id>[ <message>] (fwupd D-008).
 """
 
 import base64
@@ -22,6 +23,10 @@ MD5_RE = re.compile(r"[0-9a-f]{32}")
 HEX_RE = re.compile(r"(?:[0-9a-f]{2})*")
 DEC_RE = re.compile(r"0|[1-9][0-9]{0,8}")
 DEVICE_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+FRAME_TAG = "FWU"
+UDP_MAX = 1472  # an unfragmented Ethernet frame: the LAN card can not take fragments
+FRAME_KINDS_IN = ("poll", "req", "status")  # device -> server; info, data: server -> device
 
 
 class ProtocolError(Exception):
@@ -147,9 +152,47 @@ def parse_status(topic_name: str, payload: bytes) -> Status:
   parts = topic_name.split("/")
   if len(parts) != 4 or parts[3] != "status" or not DEVICE_ID_RE.fullmatch(parts[2]):
     raise ProtocolError(f"hibas status topic: {topic_name!r}")
+  return parse_status_payload(parts[2], payload)
+
+
+def parse_status_payload(device_id: str, payload: bytes) -> Status:
   f = parse_kv(payload)
   f.pop("p")
   state = f.pop("st", None)
   if not state:
     raise ProtocolError("hianyzo mezo: st")
-  return Status(parts[2], state, f)
+  return Status(device_id, state, f)
+
+
+@dataclass(frozen=True)
+class Frame:
+  kind: str
+  dev_type: str
+  device_id: str
+  content: bytes  # the v2 message, empty for poll
+
+
+def parse_frame(datagram: bytes) -> Frame:
+  """FWU <kind> <type>/<device id>[ <message>], sent by a device (poll, req, status)."""
+  try:
+    text = datagram.decode("ascii")
+  except UnicodeDecodeError as e:
+    raise ProtocolError("nem ASCII szoveg") from e
+  parts = text.split(" ", 3)
+  if len(parts) < 3 or parts[0] != FRAME_TAG:
+    raise ProtocolError("nem FWU keret")
+  kind, addr = parts[1], parts[2]
+  if kind not in FRAME_KINDS_IN:
+    raise ProtocolError(f"ismeretlen fajta: {kind!r}")
+  dev_type, sep, device_id = addr.partition("/")
+  if not sep or not dev_type or not DEVICE_ID_RE.fullmatch(device_id):
+    raise ProtocolError(f"hibas cim: {addr!r}")
+  content = parts[3].encode("ascii") if len(parts) == 4 else b""
+  if (kind == "poll") != (not content):
+    raise ProtocolError("a poll-nak nincs tartalma, a tobbinek van")
+  return Frame(kind, dev_type, device_id, content)
+
+
+def frame(kind: str, dev_type: str, device_id: str, content: bytes = b"") -> bytes:
+  head = f"{FRAME_TAG} {kind} {dev_type}/{device_id}".encode("ascii")
+  return head + b" " + content if content else head
