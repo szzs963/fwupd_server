@@ -6,6 +6,9 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Tervezett
 
+- `ethwan` eszköztípus (WAN-kártya, STM32F407VE; szzs_sys_mqtt_protocol D-005, docs/mqtt.md
+  3.2.): új elem a `DEVICE_TYPES`-ban (*fwserver/sidecar.py*), a legnagyobb képmérettel (a
+  kártya app-területe még nem ismert), és egy külön szerverpéldány (D-003). (2026-12-04)
 - A protokoll: `/media/wrkvol/Projects/fwupd/docs/protokoll.md` (2. változat, fwupd D-010). A szerver
   oldaláról küldött észrevételek bekerültek. (2026-12-03)
   - A tábla-MD5 szabályát a 2026-12-02-i `rtum_io_app.bin`-en (76440 B, a fájl `md5sum`-ja
