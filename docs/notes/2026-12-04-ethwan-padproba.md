@@ -47,3 +47,19 @@ karakteres `v=` korlátjával (fwupd `04587cd`, a 3. menetben `535753e`):
 - 3. menet: A3 own `c7e6d66f…`, B `v=1.3.2-dev.14+g8f28585.dirty`, md5 `647b22eb…`,
   166 180 B. 16:27:46 bejelentés, 16:27:48 letöltés, 16:28:37 `verify` (kb. 49 s, az előző
   kettő kb. 62 s), 16:29:07 `FRISSITVE`.
+
+**Kiegészítés 2026-12-04 17:15:** az ethwan kiadott 1.4.0-ja és a gazda fwupd v0.3.0-s
+próbája, ugyanazon a padon:
+
+- 4. menet (ethwan 1.4.0): a kép a sw_wan `v1.4.0` annotált tagjéből (`b9802f6`),
+  `git show v1.4.0:bin/v1.4.0/sw_wan-v1.4.0_app.bin`-nel kivéve; a munkapéldánybeli fájllal
+  bájtra egyezett. A checkout nem volt tiszta, ezért `--commit <a tag commitja>
+  --no-tag-check`-kel csomagolva. md5 `41f437ba…`, 166 148 B, chunk 512. 16:48:31
+  bejelentés, 16:48:33 `hw=`, letöltés (325 darab), 16:49:51 `FRISSITVE ? -> 41f437ba…`.
+  **Eltérés:** `verify` status most nem jött (a `dl` után közvetlenül `run`); az eredményt
+  nem érinti, az ok a gazda továbbításában vagy az 1.4.0-ban lehet (sw_wan, fwupd).
+- 5. menet (rtumio, a gazda fwupd v0.3.0-val): A own `e3e0e291…`, B `0.0.2-dev+unknown`,
+  md5 `387c925e…`. 17:11:40 bejelentés, 17:11:41 `erase`, 17:11:43 letöltés, 17:12:38
+  `FRISSITVE` (letöltés kb. 30 s, újraindulás kb. 25 s; `verify` és `reboot` status is jött).
+- A szerver 17:13:04-kor (±1 s) leállt a testlab relay-lejárati próbájához; az utolsó
+  info kb. 17:12:40-kor ment ki.
