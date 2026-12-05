@@ -646,6 +646,37 @@ class UdpCoreTest(unittest.TestCase):
       self.core.tick(60.0)
     self.assertFalse(self.core.types["ethlan"].peers[self.ID].sender.pending)
 
+  def test_poll_after_reboot_is_alive_not_confirmed(self):
+    # ethlan pad 2026-12-05: the card polled after the reboot, but sent no st=run
+    with self.assertLogs("fwserver", "INFO") as cm:
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=reboot hw=MG-A md5={self.md5}", 10.0)
+      self.dg(f"FWU poll ethlan/{self.ID}", 20.0)
+      self.dg(f"FWU poll ethlan/{self.ID}", 80.0)
+    self.assertEqual(sum("nincs megerositve, st=run-ra var" in m for m in cm.output), 1)
+    with self.assertLogs("fwserver", "WARNING") as cm:
+      self.core.tick(200.0)
+      self.core.tick(210.0)
+    self.assertEqual(len(cm.output), 1)
+    self.assertIn("WARNING", cm.output[0])
+    self.assertIn("nincs megerositve", cm.output[0])
+    with self.assertLogs("fwserver", "INFO") as cm:  # a late st=run still confirms
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=run hw=MG-A v=0.1.0 md5={self.md5}", 220.0)
+    self.assertTrue(any("FRISSITVE" in m for m in cm.output))
+
+  def test_no_poll_after_reboot_is_error(self):
+    with self.assertLogs("fwserver", "INFO"):
+      self.dg(f"FWU status ethlan/{self.ID} p=2 st=reboot hw=MG-A md5={self.md5}", 10.0)
+    with self.assertLogs("fwserver", "ERROR") as cm:
+      self.core.tick(200.0)
+    self.assertIn("SWD", cm.output[0])
+
+  def test_datagram_logged_raw(self):
+    with self.assertLogs("fwserver", "DEBUG") as cm:
+      self.dg(f"FWU poll ethlan/{self.ID}", 1.0)
+    raw = f"FWU poll ethlan/{self.ID}".encode().hex()
+    self.assertTrue(any(raw in m for m in cm.output))
+    self.assertTrue(any(f"ethlan/{self.ID}: info v=0.1.0" in m for m in cm.output))
+
 
 if __name__ == "__main__":
   unittest.main()

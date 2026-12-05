@@ -1,6 +1,6 @@
 """The server logic, without MQTT I/O (testable with a fake publisher and clock).
 
-The behaviour follows /media/wrkvol/Projects/fwupd/docs/protokoll.md, "A szerver menete":
+The behaviour follows /media/wrkvol/Projects/fwupd/docs/protokoll_mqtt.md, "A szerver menete":
 - per device type one current image (<type>/current), announced on 'info'
   every info_interval seconds;
 - a 'req' for the current image adds the missing chunks of its window to a pending
@@ -82,6 +82,9 @@ class Device:
   stuck_warned: bool = False
   reboot_md5: str = ""
   reboot_at: float | None = None
+  # polled since the reboot status: alive, but the new image is confirmed only by st=run
+  # (the bootloader may have fallen back to the old one; fwupd protokoll.md "status")
+  alive_after_reboot: bool = False
   hw: str = ""
   dl_md5: str = ""  # the image the device was last seen downloading
 
@@ -251,6 +254,7 @@ class ServerCore:
         log.warning("udp %s:%d: nem engedelyezett forras ([udp] allow, require_src_port), "
                     "eldobva", ip, port)
       return
+    log.debug("udp rx %s:%d %s", ip, port, datagram.hex())
     try:
       fr = protocol.parse_frame(datagram)
     except ProtocolError as e:
@@ -271,7 +275,7 @@ class ServerCore:
     self._check_source(peer, fr.device_id, ip, name)
     try:
       if fr.kind == "poll":
-        self._udp_info(ts, peer, fr.device_id, now)
+        self._udp_poll(ts, peer, fr.device_id, now)
       elif fr.kind == "req":
         self._udp_req(ts, peer, fr.device_id, protocol.parse_req(fr.content), now)
       else:
@@ -290,6 +294,16 @@ class ServerCore:
       log.warning("%s: a forrascim (%s) nem az azonosito (NAT vagy hibas beallitas?)",
                   name, ip)
 
+  def _udp_poll(self, ts: TypeState, peer: UdpPeer, device_id: str, now: float) -> None:
+    name = f"{ts.dev_type}/{device_id}"
+    log.debug("%s: poll", name)
+    dev = self.devices.get((ts.dev_type, device_id))
+    if dev is not None and dev.reboot_at is not None and not dev.alive_after_reboot:
+      dev.alive_after_reboot = True
+      log.info("%s: el (poll) az ujraindulas utan; az uj kep (md5=%s) meg nincs megerositve, "
+               "st=run-ra var", name, dev.reboot_md5)
+    self._udp_info(ts, peer, device_id, now)
+
   def _udp_info(self, ts: TypeState, peer: UdpPeer, device_id: str, now: float) -> None:
     img = ts.image
     if img is None:
@@ -299,6 +313,7 @@ class ServerCore:
     payload = protocol.info_payload(img.version, img.md5, len(img.data), ts.chunk, img.sig)
     if self._udp_out(ts, device_id, peer.addr, "info", payload):
       peer.last_info = now
+      log.debug("%s/%s: info v=%s md5=%s", ts.dev_type, device_id, img.version, img.md5)
 
   def _udp_req(self, ts: TypeState, peer: UdpPeer, device_id: str, req: protocol.Request,
                now: float) -> None:
@@ -363,7 +378,7 @@ class ServerCore:
         else:
           log.error("%s: ujraindulas utan mas md5-tel fut: %s (vart: %s)", name, md5,
                     dev.reboot_md5)
-        dev.reboot_md5, dev.reboot_at = "", None
+        dev.reboot_md5, dev.reboot_at, dev.alive_after_reboot = "", None, False
       elif dev.dl_md5:
         # no 'reboot' status, e.g. ethwan: its host is offline while the card restarts
         if md5 == dev.dl_md5:
@@ -390,6 +405,7 @@ class ServerCore:
     elif st.state == "reboot":
       if changed:  # a repeated status (UDP: PRP duplicate) does not restart the wait
         dev.reboot_md5, dev.reboot_at, dev.dl_md5 = md5, now, ""
+        dev.alive_after_reboot = False
         log.info("%s: ujraindul az uj keppel (md5=%s)", name, md5)
     elif st.state == "bad":
       log.warning("%s: hibas kep md5=%s why=%s", name, md5, st.fields.get("why", "?"))
@@ -460,7 +476,13 @@ class ServerCore:
         dev.stuck_warned = True
         log.warning("%s: beragadt: %.0f s ota nincs elorehaladas (%s, got=%d)", name,
                     now - dev.last_progress, dev.state, dev.got)
-      if dev.reboot_at is not None and now - dev.reboot_at >= self.cfg.reboot_timeout:
+      if (dev.reboot_at is not None and dev.alive_after_reboot
+          and now - dev.reboot_at >= self.cfg.reboot_timeout):
+        # reboot_md5 stays: a late st=run still gives FRISSITVE
+        log.warning("%s: %.0f s-mal az ujraindulas utan el (poll), de st=run nem jott: az uj "
+                    "kep (md5=%s) nincs megerositve", name, now - dev.reboot_at, dev.reboot_md5)
+        dev.reboot_at = None
+      elif dev.reboot_at is not None and now - dev.reboot_at >= self.cfg.reboot_timeout:
         log.error("%s: %.0f s-mal az ujraindulas utan sem jelentkezett (md5=%s); "
                   "lehet, hogy csak SWD-vel javithato", name, now - dev.reboot_at,
                   dev.reboot_md5)

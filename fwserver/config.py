@@ -46,7 +46,7 @@ class ServerConfig:
 
 
 TRANSPORTS = ("mqtt", "udp")
-UDP_CHUNK_MAX = 1024  # a data datagram must fit 1472 bytes (fwupd protokoll.md, D-008)
+UDP_CHUNK_MAX = 1024  # a data datagram must fit 1472 bytes (fwupd protokoll_udp.md, D-008)
 
 
 @dataclass(frozen=True)

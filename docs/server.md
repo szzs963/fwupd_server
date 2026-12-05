@@ -80,7 +80,7 @@ A többszörös futás ellen a szerver nem védekezik (DECISIONS.md D-003).
 ## UDP
 
 A `transport = "udp"` típus (első: `ethlan`, a LAN-kártya) a protokoll UDP-keretezését
-beszéli (`/media/wrkvol/Projects/fwupd/docs/protokoll.md` „UDP-keretezés”, fwupd D-008;
+beszéli (`/media/wrkvol/Projects/fwupd/docs/protokoll_udp.md`, fwupd D-008;
 DECISIONS.md D-009): `FWU <fajta> <típus>/<eszközazonosító>[ <üzenet>]`. A szerver egy
 socketen fogad (`[udp] bind`), ugyanabban a folyamatban, mint az MQTT. Eltérések:
 
@@ -102,6 +102,11 @@ socketen fogad (`[udp] bind`), ugyanabban a folyamatban, mint az MQTT. Eltérés
   datagramját csendben eldobja (`--debug`-gal naplózza).
 - **Forráscím:** ha az eszközazonosító IP-cím (`ethlan`: a kártya fix IP-je), és nem
   egyezik a feladó IP-jével, figyelmeztet (NAT vagy hibás beállítás), de válaszol.
+- **`poll` a `reboot` után:** életjel, de nem siker (a bootloader a régi képre is
+  visszaállhatott; fwupd `protokoll.md` „status”). A napló egyszer jelzi („él …, az új kép
+  még nincs megerősítve”); `reboot_timeout` után hiba helyett figyelmeztetés jön, és egy
+  későbbi `run` az új MD5-tel még `FRISSITVE`. `poll` nélkül a hiba marad.
+- **`--debug`:** minden beérkezett datagram hexában, a `poll` és a kiküldött `info` is.
 - A `status` ugyanúgy naplózódik, mint MQTT-n (`FRISSITVE`, `HARDVERCSERE` stb.).
 
 ## Beállítások: `<adatgyökér>/config.toml`

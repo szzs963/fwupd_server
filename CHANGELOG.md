@@ -55,6 +55,14 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 ### Changed
 
+- UDP-n a `reboot` utáni `poll` életjel: `reboot_timeout` után a szerver nem „nem
+  jelentkezett” hibát ír, hanem figyelmeztet, hogy az új kép nincs megerősítve; a siker
+  továbbra is csak az új MD5-ös `run` (*docs/server.md* „UDP”).
+  - `--debug`-gal a beérkező datagram hexában, a `poll` és az `info` is naplózódik
+  - az ethlan padpróbáján (2026-12-05) a kártya újraindult és pollolt, de `run` nem jött:
+    a napló tévesen „SWD-vel javítható” hibát írt
+- Az `ethlan` mintaüteme (*config.example.toml*) 40 ms: a kártya egy 1024 B-os darabot kb.
+  30 ms alatt dolgoz fel; 10 ms-mal a darabok kb. kétharmada elveszett (padpróba, 2026-12-05).
 - A megismételt `reboot` státuszt a szerver egyszer naplózza, és nem indítja újra az
   újraindulásra várás idejét (*fwserver/core.py*).
 
