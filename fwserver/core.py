@@ -205,6 +205,8 @@ class ServerCore:
           self._add(ts.mqtt, missing, now, f"{ts.dev_type}: kuldes indul ({req.device_id} "
                     f"keri, {len(missing)} darab)")
       elif len(parts) == 4 and parts[3] == "status":
+        # every status, also a repeated one (e.g. two st=run after boot), for the pad tests
+        log.debug("mqtt rx %s %s", topic_name, payload[:300].decode("ascii", "replace"))
         self._on_status(ts, protocol.parse_status(topic_name, payload), now)
       else:
         log.debug("nem kezelt topic: %s", topic_name)

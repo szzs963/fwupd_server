@@ -162,7 +162,8 @@ A kép szándékosan mesterséges: a valódi kép a bróker jelszavát is viszi,
 ## Napló
 
 A konzolra és a `<adatgyökér>/log/fw_server.log`-ba (1 MB, 5 régi példány). A
-`--debug` minden kérést és `dl` jelentést is naplóz.
+`--debug` minden kérést és `dl` jelentést is naplóz, MQTT-n minden beérkező `status`-t
+nyersen (`mqtt rx <topic> <szöveg>`), a megismételtet is (pl. a két `st=run` induláskor).
 
 ## Felépítés
 

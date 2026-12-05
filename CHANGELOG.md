@@ -63,6 +63,9 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
     a napló tévesen „SWD-vel javítható” hibát írt
 - Az `ethlan` mintaüteme (*config.example.toml*) 40 ms: a kártya egy 1024 B-os darabot kb.
   30 ms alatt dolgoz fel; 10 ms-mal a darabok kb. kétharmada elveszett (padpróba, 2026-12-05).
+- `--debug`-gal MQTT-n minden beérkező `status` nyersen naplózódik, a megismételt is (a
+  fwupd 0.4 induláskor két `st=run`-t küld; eddig csak az állapotváltás látszott)
+  (*docs/server.md* „Napló”).
 - A megismételt `reboot` státuszt a szerver egyszer naplózza, és nem indítja újra az
   újraindulásra várás idejét (*fwserver/core.py*).
 

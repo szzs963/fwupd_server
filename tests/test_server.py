@@ -448,6 +448,14 @@ class CoreTest(unittest.TestCase):
       self.status("p=2 st=run v=0.0.9 md5=" + "1" * 32, 90.0, client="b")
     self.assertTrue(any("regi keppel fut" in m for m in cm.output))
 
+  def test_status_logged_raw(self):
+    # a repeated st=run is no state change, but it is logged at DEBUG
+    text = "p=2 st=run v=0.0.9 md5=" + "1" * 32
+    with self.assertLogs("fwserver", "DEBUG") as cm:
+      self.status(text, 0.0)
+      self.status(text, 0.005)
+    self.assertEqual(sum(f"mqtt rx fw/rtumio/rtumio-1/status {text}" in m for m in cm.output), 2)
+
   def test_hw_logged_and_swap_warned(self):
     with self.assertLogs("fwserver", "INFO") as cm:
       self.status("p=2 st=run hw=MG-AAAA v=0.0.9 md5=" + "1" * 32, 0.0)
