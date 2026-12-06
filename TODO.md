@@ -7,7 +7,7 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 ## Tervezett
 
 - A szerver saját belépése a Satrax-brókeren; ma a közös (gyenge) belépéssel kapcsolódik
-  (*data/satrax/config.toml*, DECISIONS.md D-010). (2026-12-06)
+  (*/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/satrax/config.toml*, DECISIONS.md D-010). (2026-12-06)
 - A protokoll: `/media/wrkvol/Projects/fwupd/docs/protokoll.md` (2. változat, fwupd D-010). A szerver
   oldaláról küldött észrevételek bekerültek. (2026-12-03)
   - A tábla-MD5 szabályát a 2026-12-02-i `rtum_io_app.bin`-en (76440 B, a fájl `md5sum`-ja
@@ -18,7 +18,7 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 - A p=2 padpróbája a rtum_io-val (e128a97): egy menet 1024-es chunkkal, megszakítás és
   folytatás 32-es chunkkal (sok ablak), idegen kulcs (`why=sig`). (2026-12-03)
   - a pad helyi brókeren fut (R9, a felhasználó döntése a testlab szerint): külön
-    adatgyökér, `--data data/pad` (git-ignorált `config.toml`); a `fw_e2e` rajta
+    adatgyökér, `--data .../fw_data/pad` (D-011); a `fw_e2e` rajta
     sikeres (2026-12-02).
 - Ed25519-aláírás a firmware-képen; a titkos kulcs csak a kiadó gépen. (2026-12-02)
   - az eszközoldali ellenőrzés a mysc-ben kész (a kiadás várhatóan a mysc 1.22.0); az

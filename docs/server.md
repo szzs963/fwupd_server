@@ -11,8 +11,8 @@ beállításait írja le.
 A projekt gyökeréből, a virtuális környezet Pythonjával (telepítés: `README.md`):
 
 ```sh
-~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver            # adatgyökér: ./data
-~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver --data DIR --debug
+~/.venvs/fwupd_server/bin/python -B -m fwserver            # adatgyökér: ./data
+~/.venvs/fwupd_server/bin/python -B -m fwserver --data DIR --debug
 ```
 
 Próbához, egy futó szerver mellett: `--store DIR` (más firmware-tár), `--prefix P`
@@ -149,7 +149,7 @@ körben minden 5. darab szándékosan eldobva) → `verify` → `reboot` / `run`
 kép hibátlan, és a szerver naplózza a frissítést (kb. 10 s).
 
 ```sh
-~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py [--data DIR] [--drop N] [--size B]
+~/.venvs/fwupd_server/bin/python -B tools/fw_e2e.py [--data DIR] [--drop N] [--size B]
 ```
 
 `--udp [--port P]`: ugyanez UDP-n, `ethlan` típusként, a 127.0.0.1-en (`allow`

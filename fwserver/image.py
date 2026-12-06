@@ -2,7 +2,7 @@
 
 The rules follow the mysc bootloader (mysc src/bootloader.c,
 prvulPatternSearch() and the MD5 part of main()) and
-../szzs_sw_rtum_io/docs/fw_mqtt.md:
+/media/wrkvol/Projects/satrax/MasterGoodProject/szzs_sw_rtum_io/docs/fw_mqtt.md:
 
 - The program info table (32 bytes, little endian) is the first run of
   four 0x55 bytes in the first 0x200 bytes of the image; the whole table

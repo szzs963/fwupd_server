@@ -305,3 +305,34 @@ rajta. A próba sikeres: `docs/notes/2026-12-06-satrax-broker-proba.md`.
 **Következmények:** a pad-tárat a köteten és az R9-en egyezően kell tartani. A szerver a
 Satrax-brókeren egyelőre a közös (gyenge) belépéssel megy; saját belépés később (`TODO.md`).
 Egy brókerváltás után az eszközt csak az új bróker példánya éri el (vagy SWD).
+
+## D-011: Közös program a fwupd mellett; a MasterGood adatai a projektjénél (2026-12-06)
+
+**Állapot:** elfogadva (a felhasználó, 2026-12-06)
+
+**Helyzet:** a felhasználó egy másik projekt eszközeihez (mysc bootloader, MQTT, fwupd) is
+ezt a szervert használná. A program eddig `szzs_sw_fw_server` néven a MasterGoodProject
+alatt élt, a MasterGood adatgyökereivel (`data/pad`, `data/satrax`) a saját `data/`
+könyvtárában; a remote a `SatraxKft/szzs_sw_fw_server`.
+
+**Döntés:**
+- A program helye `/media/wrkvol/Projects/fwupd_server`, a fwupd modul mellett; a repó
+  `szzs963/fwupd_server` (elsődleges, onnan a fetch), a push a régi
+  `SatraxKft/szzs_sw_fw_server`-be is megy (a mysc mintájára). A git-történet megmaradt.
+- Klónozás nincs: a projektek a saját adatgyökerükkel, típusaikkal (`[type.<t>] max_size`),
+  előtagjukkal és kulcsukkal használják ugyanazt a programot.
+- A MasterGood adatgyökerei a projektjénél: `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/{pad,satrax}`
+  (a kulcs mellett: `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_keys/`), indítás `--data`-val. Az R9-en a
+  kódmásolat `~/fwupd_server`, benne a pad adatgyökere (`data/pad`). A venv
+  `~/.venvs/fwupd_server`.
+- A MasterGood üzemeltetési szabályai (testlab, éles bróker) a `CLAUDE.md`-ben behúzva.
+
+**Indoklás és elvetett lehetőségek:**
+- Elvetve: klón a másik projektnek — két másolatban minden javítás kétszer kell, és szétválnak.
+- Elvetve: a MasterGood adatai a program `data/`-jában — a közös program nem hordoz egy
+  projekt titkát és képeit; a `data/` (D-003) alapértéke a próbákra marad.
+- A python-csomag neve (`fwserver`) nem változott: a parancsok és a kód változatlanok.
+
+**Következmények:** a munkamenet postacíme `Projects/fwupd_server` (a régi
+`Projects/satrax/MasterGoodProject/szzs_sw_fw_server` helyett). A régi útvonalra hivatkozó
+élő leírásokat a gazdáik frissítik; a lezárt jegyzetek változatlanok.

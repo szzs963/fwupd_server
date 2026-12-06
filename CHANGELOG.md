@@ -67,6 +67,13 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 ### Changed
 
+- **[TÖRÉS]** A projekt neve és helye: `fwupd_server`, `/media/wrkvol/Projects/fwupd_server`
+  (eddig `szzs_sw_fw_server` a MasterGoodProject alatt); a repó `szzs963/fwupd_server`
+  (DECISIONS.md D-011).
+  - a venv: `~/.venvs/fwupd_server` (gépenként újra kell létrehozni, *README.md*)
+  - a MasterGood adatgyökerei: `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/`
+    `{pad,satrax}`, indítás `--data`-val; az R9-en `~/fwupd_server`
+  - a python-csomag (`fwserver`), a parancsok és a `config.toml` változatlan
 - UDP-n a `reboot` utáni `poll` életjel: `reboot_timeout` után a szerver nem „nem
   jelentkezett” hibát ír, hanem figyelmeztet, hogy az új kép nincs megerősítve; a siker
   továbbra is csak az új MD5-ös `run` (*docs/server.md* „UDP”).

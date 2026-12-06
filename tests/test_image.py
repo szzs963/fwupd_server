@@ -53,7 +53,8 @@ class ImageTest(unittest.TestCase):
 
   def test_real_rtum_io_image(self):
     """The build checked by hand on 2026-12-02 (fw_mqtt.md)."""
-    p = ROOT.parent / "szzs_sw_rtum_io/build/bin/rtum_io_app.bin"
+    p = Path("/media/wrkvol/Projects/satrax/MasterGoodProject/szzs_sw_rtum_io/build/bin/"
+             "rtum_io_app.bin")
     if not p.exists():
       self.skipTest(f"nincs meg: {p}")
     data = p.read_bytes()

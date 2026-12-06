@@ -3,7 +3,7 @@
 Polynomial 0x04C11DB7, not reflected, init 0xFFFFFFFF, no final XOR.
 Check value: crc32_mpeg2(b"123456789") == 0x0376E6E7.  This is NOT
 zlib.crc32 (that one is reflected and inverted).
-See ../szzs_sw_rtum_io/docs/fw_mqtt.md, "data".
+See /media/wrkvol/Projects/satrax/MasterGoodProject/szzs_sw_rtum_io/docs/fw_mqtt.md, "data".
 """
 
 POLY = 0x04C11DB7

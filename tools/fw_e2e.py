@@ -14,8 +14,8 @@ card does.  No broker is needed then: the temporary config.toml names an unused 
 The image is synthetic on purpose: a real image carries the broker
 password, and anyone subscribed to the data topic receives it.
 
-    ~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py [--data DIR]
-    ~/.venvs/szzs_sw_fw_server/bin/python -B tools/fw_e2e.py --udp [--port P]
+    ~/.venvs/fwupd_server/bin/python -B tools/fw_e2e.py [--data DIR]
+    ~/.venvs/fwupd_server/bin/python -B tools/fw_e2e.py --udp [--port P]
 """
 
 import argparse

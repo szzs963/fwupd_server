@@ -2,7 +2,7 @@
 
 Run from the project root with the venv's Python (README.md):
 
-    ~/.venvs/szzs_sw_fw_server/bin/python -B -m fwserver [--data DIR]
+    ~/.venvs/fwupd_server/bin/python -B -m fwserver [--data DIR]
 """
 
 import argparse
