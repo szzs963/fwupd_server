@@ -268,3 +268,40 @@ kérdez (`poll`), a szerver a feladó címére válaszol; minden datagram jellem
 **Következmények:** egy UDP-s típushoz `[udp]` kell, különben a szerver nem indul. A
 szerver MQTT nélkül nem fut (a `[broker]` kötelező); UDP-only telepítéshez ezt
 később oldani kell (`TODO.md`).
+
+## D-010: Brókerenként egy szerverpéldány, külön adatgyökérrel (2026-12-06)
+
+**Állapot:** elfogadva (a felhasználó, 2026-12-06)
+
+**Helyzet:** a padon (pad-bróker, R9) és a Satrax-brókeren is kell firmware-szerver. A
+gazda (RTUM_IO, RTUC_SLAVE) a brókert a képébe fordítva kapja, a WAN-kártya a gazdán át
+kapcsolódik. A felhasználó terve: a pad-szerver a gazdát egy Satrax-brókeres képre
+frissíti, utána a Satrax-brókeren futó második példány frissíti a gazdát és a mögötte lévő
+WAN-kártyát. A Satrax-brókeren ACL nincs, és később egy másik projekt eszközei is lesznek
+rajta. A próba sikeres: `docs/notes/2026-12-06-satrax-broker-proba.md`.
+
+**Döntés:**
+- Brókerenként egy példány, ugyanabból a kódból, külön adatgyökérrel (D-003): a padon az R9
+  (`data/pad`, a kód rsync-kel felmásolt példánya), a Satrax-brókeren az R1 (`data/satrax`,
+  közvetlenül a kötetről, MQTT-kliens `fw_server_r1`).
+- A topic-gyökér mindkét brókeren `mg/fw` (szzs_sys_mqtt_protocol D-006); a `data/satrax`
+  config.toml-jában beállítva, a padon a próbák alatt `--prefix`-szel.
+- Ugyanazt az eszközt egyszerre csak az egyik példány éri el: az eszköz a képébe fordított
+  brókerre kapcsolódik. A brókerváltás egy másik brókeres kép bejelentése; a visszaút
+  képét (a régi brókerrel) a váltás előtt az új bróker tárába kell tenni.
+- A brókerváltó képet (más brókerrel fordított képet) a próba után nem szabad kijelölve
+  (`current`) hagyni; a bróker jelszavát hordozó próbaképek a próba után törlődnek.
+- A Satrax-brókeres példány indítása a felhasználó kifejezett kérésére (MasterGoodProject
+  CLAUDE.md), a pad-eszközt érintő lépés a testlab „mehet”-jére is.
+
+**Indoklás és elvetett lehetőségek:**
+- Elvetve: egy példány több brókerre — a szerver egy brókerhez kapcsolódik, és a két tár
+  tartalma eltér (a bróker a képben van, a pad- és a Satrax-kép különböző bináris).
+- Elvetve: a pad-tár másolata a Satrax-oldalon — a Satrax-tár külön tartalom, egyetlen
+  helyen él (a köteten), így szinkronizálni csak a pad-tárat kell (kötet ↔ R9).
+- Saját kliensazonosító, hogy a brókeren a két példány (és a későbbi éles szerver)
+  megkülönböztethető legyen.
+
+**Következmények:** a pad-tárat a köteten és az R9-en egyezően kell tartani. A szerver a
+Satrax-brókeren egyelőre a közös (gyenge) belépéssel megy; saját belépés később (`TODO.md`).
+Egy brókerváltás után az eszközt csak az új bróker példánya éri el (vagy SWD).

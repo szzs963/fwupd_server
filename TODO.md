@@ -6,6 +6,8 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Tervezett
 
+- A szerver saját belépése a Satrax-brókeren; ma a közös (gyenge) belépéssel kapcsolódik
+  (*data/satrax/config.toml*, DECISIONS.md D-010). (2026-12-06)
 - A protokoll: `/media/wrkvol/Projects/fwupd/docs/protokoll.md` (2. változat, fwupd D-010). A szerver
   oldaláról küldött észrevételek bekerültek. (2026-12-03)
   - A tábla-MD5 szabályát a 2026-12-02-i `rtum_io_app.bin`-en (76440 B, a fájl `md5sum`-ja
