@@ -189,22 +189,24 @@ class ServerCore:
   # --- incoming ----------------------------------------------------------
 
   def on_message(self, topic_name: str, payload: bytes, now: float) -> None:
-    parts = topic_name.split("/")
-    if len(parts) < 3 or parts[0] != self.cfg.topic_prefix or parts[1] not in self.types:
+    # the prefix may have several levels (mg/fw); parts: <type>/req or <type>/<id>/status
+    head = self.cfg.topic_prefix + "/"
+    parts = topic_name[len(head):].split("/") if topic_name.startswith(head) else []
+    if len(parts) < 2 or parts[0] not in self.types:
       log.debug("ismeretlen topic: %s", topic_name)
       return
-    ts = self.types[parts[1]]
+    ts = self.types[parts[0]]
     if ts.transport != "mqtt":
       log.debug("UDP-s tipus MQTT-n: %s", topic_name)
       return
     try:
-      if len(parts) == 3 and parts[2] == "req":
+      if len(parts) == 2 and parts[1] == "req":
         req = protocol.parse_req(payload)
         missing = self._check_req(ts, req, req.device_id)
         if missing is not None:
           self._add(ts.mqtt, missing, now, f"{ts.dev_type}: kuldes indul ({req.device_id} "
                     f"keri, {len(missing)} darab)")
-      elif len(parts) == 4 and parts[3] == "status":
+      elif len(parts) == 3 and parts[2] == "status":
         # every status, also a repeated one (e.g. two st=run after boot), for the pad tests
         log.debug("mqtt rx %s %s", topic_name, payload[:300].decode("ascii", "replace"))
         self._on_status(ts, protocol.parse_status(topic_name, payload), now)

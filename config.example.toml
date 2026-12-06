@@ -14,7 +14,7 @@ password = ""
 
 [server]
 # Az alapertekek (/media/wrkvol/Projects/fwupd/docs/protokoll.md, p=2):
-# topic_prefix   = "fw"
+# topic_prefix   = "fw"   # tobb szintu is lehet; MasterGood: "mg/fw" (mqtt_protocol D-006)
 # info_interval  = 60.0   # s, a bejelentes periodusa
 # chunk          = 512    # 32, 64, 128, 256, 512 vagy 1024
 # chunk_interval = 0.15   # s ket darab kozott, eszkoztipusonkent

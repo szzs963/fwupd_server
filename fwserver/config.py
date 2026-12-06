@@ -34,6 +34,15 @@ class BrokerConfig:
             f"username={self.username!r}, client_id={self.client_id!r})")
 
 
+def valid_topic_prefix(prefix: str) -> bool:
+  """One or more topic levels ('fw', 'mg/fw'): no empty level, no wildcard.
+
+  The MasterGood root is mg/fw (szzs_sys_mqtt_protocol DECISIONS.md D-006).
+  """
+  return isinstance(prefix, str) and all(
+    lvl and "+" not in lvl and "#" not in lvl for lvl in prefix.split("/"))
+
+
 @dataclass(frozen=True)
 class ServerConfig:
   topic_prefix: str = "fw"
@@ -146,7 +155,7 @@ def load(path: Path) -> Config:
         raise ConfigError(f"{path}: [type.{t}] chunk: UDP-n legfeljebb {UDP_CHUNK_MAX}")
   if not 0 < broker.port < 65536:
     raise ConfigError(f"{path}: [broker] port: hibas")
-  if not server.topic_prefix or any(c in server.topic_prefix for c in "/+#"):
+  if not valid_topic_prefix(server.topic_prefix):
     raise ConfigError(f"{path}: [server] topic_prefix: hibas")
   for key in ("info_interval", "chunk_interval", "idle_timeout", "stuck_timeout",
               "reboot_timeout"):

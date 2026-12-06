@@ -122,7 +122,7 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `client_id` | `fw_server` | |
 | `keepalive` | 60 | s |
 | `tls`, `ca_file` | `false`, üres | TLS; üres `ca_file`-lal a rendszer tanúsítványai |
-| `[server] topic_prefix` | `fw` | a topicok eleje: `<prefix>/<típus>/...` |
+| `[server] topic_prefix` | `fw` | a topicok eleje: `<prefix>/<típus>/...`; több szintű is lehet: a MasterGoodé `mg/fw` (szzs_sys_mqtt_protocol D-006); az eszközök fwupd-jének `fwupdTOPIC_ROOT`-jával egyeznie kell |
 | `info_interval` | 60.0 | s, a bejelentés periódusa |
 | `chunk` | 512 | darabméret: 32, 64, 128, 256, 512 vagy 1024 |
 | `chunk_interval` | 0.15 | s két darab között, eszköztípusonként |

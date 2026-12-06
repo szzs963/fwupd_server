@@ -19,6 +19,12 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   - a `data` fejléce 26 B, darabonkénti CRC-32/MPEG-2-vel; aláírás még nincs
   - beállítás: `<adatgyökér>/config.toml` (minta: *config.example.toml*, D-003)
   - függőség: paho-mqtt 2.x (*requirements.txt*, D-004)
+- A topic-előtag (`[server] topic_prefix`, `--prefix`) több szintű is lehet, pl. `mg/fw`, a
+  MasterGood gyökere (szzs_sys_mqtt_protocol D-006; az eszközoldal: fwupd `fwupdTOPIC_ROOT`,
+  develop `4b3a770`) (*fwserver/config.py*, *fwserver/core.py*, *docs/server.md*).
+  - az alapérték marad `fw`: aki nem állítja, annál a működés változatlan
+  - a szerver és az eszközök előtagjának egyeznie kell; a régi gyökéren futó eszközt csak a
+    régi előtagú szerver éri el
 - `tools/fw_e2e.py`: a szerver próbája a valódi brókeren, eszköz nélkül (külön
   topic-előtaggal, mesterséges képpel); ehhez a szerver `--store`, `--prefix`,
   `--client-id` kapcsolót kapott (*docs/server.md*).

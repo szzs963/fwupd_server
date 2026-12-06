@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from .config import ConfigError, load
+from .config import ConfigError, load, valid_topic_prefix
 from .core import ServerCore
 from .sign import PUBLIC_KEY_FILE, SignError, load_public, verify
 
@@ -136,7 +136,7 @@ def run(args) -> int:
     print(f"fwserver: hiba: {e}", file=sys.stderr)
     return 1
   if args.prefix:
-    if "/" in args.prefix or "+" in args.prefix or "#" in args.prefix:
+    if not valid_topic_prefix(args.prefix):
       print(f"fwserver: hiba: hibas topic-elotag: {args.prefix}", file=sys.stderr)
       return 1
     cfg = dataclasses.replace(cfg, server=dataclasses.replace(cfg.server,

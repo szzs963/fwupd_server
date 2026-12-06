@@ -104,6 +104,8 @@ class ProtocolTest(unittest.TestCase):
       protocol.parse_status("fw/rtumio/status", b"p=2 st=run")
     with self.assertRaises(protocol.ProtocolError):
       protocol.parse_status("fw/rtumio/rtumio-1/status", b"st=run")
+    s = protocol.parse_status("mg/fw/rtumio/10.0.0.5/status", b"p=2 st=run")
+    self.assertEqual((s.device_id, s.state), ("10.0.0.5", "run"))
 
 
 class FrameTest(unittest.TestCase):
@@ -154,6 +156,13 @@ class ConfigTest(unittest.TestCase):
         load(self.write(text))
     with self.assertRaises(ConfigError):
       load(Path("/nonexistent/config.toml"))
+
+  def test_topic_prefix(self):
+    base = '[broker]\nhost = "h"\n[server]\ntopic_prefix = '
+    self.assertEqual(load(self.write(base + '"mg/fw"\n')).server.topic_prefix, "mg/fw")
+    for bad in ('""', '"/fw"', '"fw/"', '"mg//fw"', '"fw/+"', '"fw/#"', '"f#"'):
+      with self.assertRaises(ConfigError, msg=bad):
+        load(self.write(base + bad + "\n"))
 
   def test_type_sections(self):
     cfg = load(self.write('[broker]\nhost = "h"\n[server]\nchunk = 256\n'
@@ -246,9 +255,9 @@ class FakeNet:
     self.sent.append((topic, payload, qos))
     return True
 
-  def take(self, name):
-    out = [p for t, p, q in self.sent if t == f"fw/rtumio/{name}"]
-    self.sent = [m for m in self.sent if m[0] != f"fw/rtumio/{name}"]
+  def take(self, name, prefix="fw"):
+    out = [p for t, p, q in self.sent if t == f"{prefix}/rtumio/{name}"]
+    self.sent = [m for m in self.sent if m[0] != f"{prefix}/rtumio/{name}"]
     return out
 
 
@@ -291,6 +300,30 @@ class CoreTest(unittest.TestCase):
     self.assertEqual(self.net.take("info"), [])
     self.core.tick(60.0)
     self.assertEqual(len(self.net.take("info")), 1)
+
+  def test_multilevel_prefix(self):
+    # MasterGood root (szzs_sys_mqtt_protocol D-006)
+    core = ServerCore(ServerConfig(topic_prefix="mg/fw"), self.store, self.net.publish,
+                      dev_types=("rtumio",))
+    self.assertEqual(sorted(t for t, q in core.subscriptions()),
+                     ["mg/fw/rtumio/+/status", "mg/fw/rtumio/req"])
+    with self.assertLogs("fwserver", "INFO"):
+      core.tick(0.0)
+    self.assertEqual(len(self.net.take("info", "mg/fw")), 1)
+    n = protocol.n_chunks(len(self.data), 512)
+    req = f"p=2 id=a md5={self.md5} chunk=512 from={n - 1} miss=01".encode()
+    core.on_message("fw/rtumio/req", req, 0.0)        # old root: ignored
+    core.on_message("mg/fwx/rtumio/req", req, 0.0)    # not a level boundary: ignored
+    core.tick(0.2)
+    self.assertEqual(self.net.take("data", "mg/fw"), [])
+    with self.assertLogs("fwserver", "INFO"):
+      core.on_message("mg/fw/rtumio/req", req, 0.3)
+      core.tick(0.5)
+    self.assertEqual(len(self.net.take("data", "mg/fw")), 1)
+    with self.assertLogs("fwserver", "INFO") as cm:
+      core.on_message("mg/fw/rtumio/10.0.0.5/status", f"p=2 st=run md5={self.md5}".encode(),
+                      1.0)
+    self.assertTrue(any("10.0.0.5" in m for m in cm.output))
 
   def test_info_retried_until_connected(self):
     self.net.up = False

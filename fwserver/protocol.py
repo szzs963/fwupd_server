@@ -148,11 +148,11 @@ class Status:
 
 
 def parse_status(topic_name: str, payload: bytes) -> Status:
-  """topic_name is <prefix>/<type>/<device id>/status."""
+  """topic_name is <prefix>/<type>/<device id>/status; the prefix may have several levels."""
   parts = topic_name.split("/")
-  if len(parts) != 4 or parts[3] != "status" or not DEVICE_ID_RE.fullmatch(parts[2]):
+  if len(parts) < 4 or parts[-1] != "status" or not DEVICE_ID_RE.fullmatch(parts[-2]):
     raise ProtocolError(f"hibas status topic: {topic_name!r}")
-  return parse_status_payload(parts[2], payload)
+  return parse_status_payload(parts[-2], payload)
 
 
 def parse_status_payload(device_id: str, payload: bytes) -> Status:
