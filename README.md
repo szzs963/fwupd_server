@@ -24,8 +24,8 @@ A protokollt az eszközoldal tervezi, a közös fwupd modulban: `/media/wrkvol/P
 ## Állapot
 
 Fejlesztés alatt: a protokoll 2. változata (`p=2`, MQTT és UDP, Ed25519-aláírás) kész, a
-MasterGood eszközein a padon és a Satrax-brókeren kipróbálva (*docs/notes/*). Kiadás még
-nem volt (lásd `CHANGELOG.md`). 2026-12-06-ig `szzs_sw_fw_server` néven a MasterGoodProject
+MasterGood eszközein a padon és a Satrax-brókeren kipróbálva (*docs/notes/*). Az utolsó
+kiadás: 0.1.0 (lásd `CHANGELOG.md`). 2026-12-06-ig `szzs_sw_fw_server` néven a MasterGoodProject
 alatt élt (D-011).
 
 ## Felépítés
@@ -92,6 +92,9 @@ A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current
 ```sh
 ~/.venvs/fwupd_server/bin/python -B -m fwserver [--data <adatgyökér>] [--debug]
 ```
+
+**A verzió** egyetlen forrása a `fwserver/__init__.py` `__version__`-e (a `fw_pack` és a
+`tools/` is ezt a csomagot használja); a szerver induláskor naplózza, a `--version` kiírja.
 
 A többszörös futás ellen nem védekezik: egy eszköztípusra egyszerre csak egy
 szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).

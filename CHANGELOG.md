@@ -5,98 +5,14 @@ Formátuma a [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), verziósz
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) ajánlásán alapul; a részletes
 szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
+A 0.1.0 előtti fejlesztés (2026-12-01–06; 2026-12-06-ig `szzs_sw_fw_server` néven, a
+MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
+
 ## [Unreleased]
 
 ### Added
 
-- `tools/fw_pack.py`: kiadott firmware-kép elhelyezése a firmware-tárban, a `.toml`
-  kísérőfájllal (*docs/firmware_tar.md*, DECISIONS.md D-002).
-  - a képet a mysc bootloaderével azonos módon ellenőrzi (programinformációs tábla,
-    MD5), és csak a `vX.Y.Z` tag tiszta checkoutjából csomagol
-  - a kép ellenőrzése és a kísérőfájl beolvasása a szerverrel közös kód (*fwserver/*)
-- A szerver (`python -m fwserver`), a protokoll 1. fázisa (../szzs_sw_rtum_io/docs/fw_mqtt.md):
-  bejelentés, darabolt küldés a kérések szerint, állapotnapló (*docs/server.md*).
-  - a `data` fejléce 26 B, darabonkénti CRC-32/MPEG-2-vel; aláírás még nincs
-  - beállítás: `<adatgyökér>/config.toml` (minta: *config.example.toml*, D-003)
-  - függőség: paho-mqtt 2.x (*requirements.txt*, D-004)
-- Más projekt eszköztípusai a `config.toml`-ban: `[type.<típus>] max_size` (a legnagyobb
-  kép), `[server] device_types` (a kiszolgált típusok); a `fw_pack` új `--max-size`
-  kapcsolója (*fwserver/config.py*, *fwserver/sidecar.py*, *tools/fw_pack.py*,
-  *docs/server.md* „Más projekt eszköztípusai”).
-  - alapérték a beépített MasterGood-tábla: aki nem állítja, annál a működés változatlan
-  - a típusnév `[a-z0-9]`, 1–16 karakter; nem beépített típushoz a `max_size` kötelező
-- A topic-előtag (`[server] topic_prefix`, `--prefix`) több szintű is lehet, pl. `mg/fw`, a
-  MasterGood gyökere (szzs_sys_mqtt_protocol D-006; az eszközoldal: fwupd `fwupdTOPIC_ROOT`,
-  develop `4b3a770`) (*fwserver/config.py*, *fwserver/core.py*, *docs/server.md*).
-  - az alapérték marad `fw`: aki nem állítja, annál a működés változatlan
-  - a szerver és az eszközök előtagjának egyeznie kell; a régi gyökéren futó eszközt csak a
-    régi előtagú szerver éri el
-- `tools/fw_e2e.py`: a szerver próbája a valódi brókeren, eszköz nélkül (külön
-  topic-előtaggal, mesterséges képpel); ehhez a szerver `--store`, `--prefix`,
-  `--client-id` kapcsolót kapott (*docs/server.md*).
-- `fwserver`: `--flip-byte OFFSET` próbakapcsoló: a küldött kép egy bájtját átbillenti, a
-  bejelentett MD5 marad, így az eszköz MD5-ellenőrzése kipróbálható (*docs/server.md*).
-  - alapértéke ki; nélküle a működés változatlan
-- Ed25519-aláírás (2. fázis, DECISIONS.md D-005; az eszközoldal: rtum_io D-009).
-  - `tools/fw_pack.py --key <titkos.pem>`: aláírja a képet, a kísérőfájl új `[signature]`
-    táblájába írja (*docs/firmware_tar.md*); nélküle aláíratlan kép készül, mint eddig
-  - a szerver, ha az adatgyökérben van `keys/fw_ed25519_public.hex`, aláíratlan vagy rossz
-    aláírású képet nem jelent be; az `info` új `sig=` mezőt kap (*docs/server.md*)
-  - kulcsfájl nélkül a szerver működése változatlan
-- A szerver naplózza a `status` `hw=` mezőjét (hardverazonosító, fwupd D-003), és
-  figyelmeztet, ha egy eszközazonosítón új `hw=` jelenik meg (*docs/server.md*).
-- A `fw_pack` és a szerver a fejlesztői verziót is elfogadja (SemVer, pl.
-  `0.0.2-dev+unknown`), így a tár és az `info` `v=` mezője azonos lehet az eszközön futóéval
-  (*docs/firmware_tar.md*, DECISIONS.md D-007).
-  - fejlesztői verzió csak `--no-tag-check`-kel csomagolható; a kiadás továbbra is `X.Y.Z`
-  - a verzió legfeljebb 47 karakter, az eszköz `v=` korlátja (fwupd `04587cd`; a 0.2.0-ig
-    23); a hosszabbat a `fw_pack` elutasítja, a szerver nem jelenti be (DECISIONS.md D-008)
-- `ethwan` eszköztípus: a WAN-kártya (STM32F407VE) firmware-e, a gazdáján át közvetítve
-  (szzs_sys_mqtt_protocol D-005); legfeljebb 0x3c000 bájtos kép (*fwserver/sidecar.py*).
-  - a kártya legfeljebb 512 bájtos darabot fogad: ha a `[server]` `chunk` nagyobb, a
-    `config.toml`-ba `[type.ethwan] chunk = 512` kell (*config.example.toml*)
-  - a sikeres frissítést `reboot` status nélkül is felismeri: a `dl` utáni `run` az új
-    MD5-tel (*docs/server.md*)
-- UDP-bemenet a protokoll UDP-keretezésével (fwupd D-008), és az `ethlan` eszköztípus (a
-  LAN-kártya, legfeljebb 0x3c000 bájtos kép) (*docs/server.md* „UDP”, DECISIONS.md D-009).
-  - új beállítás: `[udp] bind`, `allow`, `require_src_port`, és `[type.<típus>]
-    transport = "udp"`; `[udp]` nélkül nincs UDP, a működés változatlan
-  - az UDP-s típust MQTT-n nem jelenti be; az eszköz `poll`-jára és kérésére a feladó
-    címére válaszol, eszközönként külön küldendő halmazzal és ütemmel
-  - `tools/fw_e2e.py --udp`: próba UDP-n, a helyi gépen, bróker nélkül
-
 ### Changed
-
-- **[TÖRÉS]** A projekt neve és helye: `fwupd_server`, `/media/wrkvol/Projects/fwupd_server`
-  (eddig `szzs_sw_fw_server` a MasterGoodProject alatt); a repó `szzs963/fwupd_server`
-  (DECISIONS.md D-011).
-  - a venv: `~/.venvs/fwupd_server` (gépenként újra kell létrehozni, *README.md*)
-  - a MasterGood adatgyökerei: `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/`
-    `{pad,satrax}`, indítás `--data`-val; az R9-en `~/fwupd_server`
-  - a python-csomag (`fwserver`), a parancsok és a `config.toml` változatlan
-- UDP-n a `reboot` utáni `poll` életjel: `reboot_timeout` után a szerver nem „nem
-  jelentkezett” hibát ír, hanem figyelmeztet, hogy az új kép nincs megerősítve; a siker
-  továbbra is csak az új MD5-ös `run` (*docs/server.md* „UDP”).
-  - `--debug`-gal a beérkező datagram hexában, a `poll` és az `info` is naplózódik
-  - az ethlan padpróbáján (2026-12-05) a kártya újraindult és pollolt, de `run` nem jött:
-    a napló tévesen „SWD-vel javítható” hibát írt
-- Az `ethlan` mintaüteme (*config.example.toml*) 40 ms: a kártya egy 1024 B-os darabot kb.
-  30 ms alatt dolgoz fel; 10 ms-mal a darabok kb. kétharmada elveszett (padpróba, 2026-12-05).
-- `--debug`-gal MQTT-n minden beérkező `status` nyersen naplózódik, a megismételt is (a
-  fwupd 0.4 induláskor két `st=run`-t küld; eddig csak az állapotváltás látszott)
-  (*docs/server.md* „Napló”).
-- A megismételt `reboot` státuszt a szerver egyszer naplózza, és nem indítja újra az
-  újraindulásra várás idejét (*fwserver/core.py*).
-
-- **[TÖRÉS]** A szerver a protokoll 2. változatát beszéli
-  (*/media/wrkvol/Projects/fwupd/docs/protokoll.md*, fwupd D-010; DECISIONS.md D-006):
-  minden üzenet `p=2`-vel kezdődik, a `data` szöveges (`img= i= crc= d=<Base64>`), a
-  `req` ablakos (`from= miss=`, legfeljebb 64 B), a `chunk` 32–1024.
-  - az 1. változatú firmware-t futtató eszközt ez a szerver nem frissíti
-  - új: `[type.<típus>] chunk`, `chunk_interval` a `config.toml`-ban; nélküle a
-    `[server]` értéke érvényes (*docs/server.md*)
-  - `tools/fw_e2e.py`: a p=2 szerint játszik, ideiglenes adatgyökérrel és eldobható
-    kulccsal aláírt képpel (a valódi kulcsos adatgyökérrel is fut)
 
 ### Deprecated
 
@@ -104,32 +20,71 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
 
 ### Fixed
 
-- `fwserver`: képváltáskor (a `current` átírása után) a napló WARNING szintű „a bejelentes
-  leall” sort írt, pedig a szerver csak az új képre váltott; most INFO szintű
-  „kepvaltas: <régi> -> <új>” sor jelzi.
-- `fwserver`: nagy ablaknál (pl. 512 darab 32-es chunkkal) a napló „kuldes vege” sort írt,
-  amint az ablak utolsó darabja kiment, majd rögtön „kuldes indul”-t; az `idle_timeout` most
-  az utolsó kiküldött darabtól is számol.
-
 ### Security
 
 ### Dependencies
 
-- cryptography (pyca) >= 41: új függőség, a `fw_pack`-nek és a szervernek is.
+### Verification
+
+## [0.1.0] - 2026-12-06 17:45
+
+### Added
+
+- A szerver (`python -m fwserver`): a firmware-tárban kijelölt képeket a fwupd protokoll 2.
+  változata szerint juttatja ki (*/media/wrkvol/Projects/fwupd/docs/protokoll.md*, fwupd
+  D-010; DECISIONS.md D-006; *docs/server.md*).
+  - MQTT: időnkénti bejelentés (`info`), ablakos kérés (`req`), szöveges, darabonként
+    CRC-zett `data`, az eszközök állapota (`status`, a `hw=` hardverazonosítóval)
+  - UDP a közvetlen UDP-s eszközöknek (`[udp]`, `[type.<típus>] transport = "udp"`, D-009)
+  - a siker a `reboot` utáni, új MD5-ös `st=run`; a WAN-kártyánál `reboot` nélkül is
+  - a verzió: `--version`, és az induló naplósor
+- Beállítás az adatgyökérben: `<adatgyökér>/config.toml` (minta: *config.example.toml*;
+  D-003); brókerenként egy szerverpéldány, külön adatgyökérrel (D-010).
+  - típusonként `chunk` (32–1024), `chunk_interval`, `transport`, `max_size`
+  - a topic-előtag több szintű is lehet (`[server] topic_prefix`, pl. `mg/fw`, a MasterGood
+    gyökere; az alapérték `fw`)
+  - más projekt saját típusai: `[server] device_types`, `[type.<típus>] max_size`
+    (*docs/server.md* „Más projekt eszköztípusai”)
+- Beépített MasterGood-típusok: `rtumio`, `rtumsw`, `rtucsl`, `ethwan` (a WAN-kártya, a
+  gazdáján át), `ethlan` (a LAN-kártya, UDP-n) (*fwserver/sidecar.py*); az RTUC_MASTER még
+  nincs benne.
+- Ed25519-aláírás (D-005): ha az adatgyökérben van `keys/fw_ed25519_public.hex`, a szerver
+  aláíratlan vagy rossz aláírású képet nem jelent be; az aláírás az `info` `sig=` mezőjében
+  megy.
+- `tools/fw_pack.py`: kiadott kép a firmware-tárba, `.toml` kísérőfájllal és aláírással
+  (*docs/firmware_tar.md*, D-002).
+  - a képet a mysc bootloaderével azonos módon ellenőrzi (programinformációs tábla, MD5)
+  - csak a `vX.Y.Z` tag tiszta checkoutjából csomagol; fejlesztői verzió (pl.
+    `0.0.2-dev+unknown`) csak `--no-tag-check`-kel (D-007); a verzió legfeljebb 47
+    karakter (D-008)
+- `tools/fw_e2e.py`: a szerver próbája eszköz nélkül, a valódi brókeren vagy UDP-n
+  (`--udp`), mesterséges, eldobható kulccsal aláírt képpel.
+- Próbakapcsolók: `--store`, `--prefix`, `--client-id`, és `--flip-byte OFFSET` (az eszköz
+  MD5-ellenőrzésének próbája; alapértéke ki, éles szerveren nem használható).
+
+### Dependencies
+
+- Python 3.11 vagy újabb; paho-mqtt 2.x (2.2.0-val kipróbálva); cryptography (pyca) >= 41
+  (41.0.7-tel és 51.0.0-val kipróbálva) (*requirements.txt*, D-004, D-005).
 
 ### Verification
 
-- Szerver: egységtesztek (`tests/test_server.py`), köztük egy teljes letöltés szimulált
-  eszközzel (CRC- és MD5-ellenőrzés, a kép összerakása); elérhetetlen brókerrel az
-  indulás, az újrapróbálás és a leállás.
-- Szerver a valódi brókeren (2026-12-02): `tools/fw_e2e.py` sikeres, 20000 B-os
-  mesterséges kép, 8 szándékosan eldobott darab újrakérve
-  (*docs/notes/2026-12-02-e2e-proba.md*). Valódi eszközön még nem.
-- p=2 (2026-12-03): `tools/fw_e2e.py` a pad-brókeren sikeres (20000 B, 512-es chunk, 8
-  eldobott darab újrakérve, 13,6 s).
-- p=2 a padon a rtum_io-val (d11905a, fwupd 839ca47), 2026-12-03: chunk 1024, chunk 32
-  WAN-megszakítással és folytatással, idegen kulcs (`why=sig`) — mind sikeres
-  (*docs/notes/2026-12-03-p2-padproba.md*).
-- `fw_pack`: egységtesztek (`tests/`); a 2026-12-02 17:08-as `rtum_io_app.bin`-en
-  (76448 B) próbacsomagolás `--no-tag-check`-kel, az MD5 (`afd07acf…0a45`) egyezik a
-  független számítással és a táblabelivel.
+- Egységtesztek: 81 teszt, 1 kihagyva (`python3 -B -m unittest discover -s tests`), köztük
+  teljes letöltés szimulált eszközzel MQTT-n és UDP-n.
+- `tools/fw_e2e.py` a pad-brókeren (2026-12-02, 2026-12-03) sikeres.
+- A padon (R9, pad-bróker), 2026-12-03–06, mind sikeres:
+  - RTUM_IO: chunk 1024 és 32, WAN-megszakítás és folytatás, idegen kulcs (`why=sig`)
+    (*docs/notes/2026-12-03-p2-padproba.md*, *2026-12-04-padproba-hw.md*);
+  - RTUC_SLAVE MQTT-n, és WAN-kártyák a gazdájukon át (`ethwan`, 512-es chunk)
+    (*docs/notes/2026-12-04-ethwan-padproba.md*, *2026-12-05-rtucsl-padproba.md*,
+    *2026-12-05-ethwan-relay-padproba.md*, *2026-12-05-fwupd04-padproba.md*);
+  - LAN-kártya UDP-n, 40 ms-os ütemmel (*docs/notes/2026-12-05-ethlan-padproba.md*,
+    *2026-12-05-ethlan-fwupd-padproba.md*, *2026-12-06-ethlan-g-padproba.md*);
+  - átállás a `mg/fw` gyökérre (RTUM_IO, RTUC_SLAVE és WAN-kártyája)
+    (*docs/notes/2026-12-06-mgfw-padproba.md*, *2026-12-06-rtucsl-mgfw-padproba.md*).
+- Satrax-bróker (R1), 2026-12-06: RTUM_IO frissítése és visszaút a padra
+  (*docs/notes/2026-12-06-satrax-broker-proba.md*); a szerver a közös eszközbelépéssel
+  kapcsolódott (saját belépés: TODO.md).
+- Nem kipróbált: `rtumsw` valódi eszközön; a kiadott 0.1.0 kódja a padon (a
+  próbák a kiadás előtti commitokkal futottak; a 0.1.0 csak a verzió kiírásával tér el a
+  8cfbd18-tól).

@@ -15,6 +15,9 @@ A projekt gyökeréből, a virtuális környezet Pythonjával (telepítés: `REA
 ~/.venvs/fwupd_server/bin/python -B -m fwserver --data DIR --debug
 ```
 
+A verziót a `--version` írja ki, és az induló naplósor (`fw_server <verzió> indul; …`) is
+tartalmazza.
+
 Próbához, egy futó szerver mellett: `--store DIR` (más firmware-tár), `--prefix P`
 (más topic-előtag), `--client-id ID` (más MQTT-azonosító); ezek felülírják a
 `config.toml`-et. Ezeket használja a `tools/fw_e2e.py`.

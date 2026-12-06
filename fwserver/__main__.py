@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import __version__
 from .config import ConfigError, load, valid_topic_prefix
 from .core import ServerCore
 from .sign import PUBLIC_KEY_FILE, SignError, load_public, verify
@@ -28,6 +29,7 @@ log = logging.getLogger("fwserver")
 def parse_args(argv):
   p = argparse.ArgumentParser(prog="fwserver",
                               description="Firmware-szerver MQTT-n at (README.md).")
+  p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
   p.add_argument("--data", type=Path, default=DEFAULT_DATA,
                  help=f"az adatgyoker (alapertek: {DEFAULT_DATA})")
   p.add_argument("--debug", action="store_true", help="reszletes naplo")
@@ -200,8 +202,8 @@ def run(args) -> int:
   signal.signal(signal.SIGINT, lambda *_: stop.append(1))
   signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
 
-  log.info("fw_server indul; adatgyoker: %s, tar: %s, broker: %s:%d, elotag: %s", data, store,
-           cfg.broker.host, cfg.broker.port, cfg.server.topic_prefix)
+  log.info("fw_server %s indul; adatgyoker: %s, tar: %s, broker: %s:%d, elotag: %s",
+           __version__, data, store, cfg.broker.host, cfg.broker.port, cfg.server.topic_prefix)
   client.connect_async(cfg.broker.host, cfg.broker.port, keepalive=cfg.broker.keepalive)
   client.loop_start()
   try:

@@ -763,5 +763,19 @@ class UdpCoreTest(unittest.TestCase):
     self.assertTrue(any(f"ethlan/{self.ID}: info v=0.1.0" in m for m in cm.output))
 
 
+class VersionTest(unittest.TestCase):
+  def test_version_option(self):
+    import contextlib
+    import io
+    import fwserver
+    from fwserver.__main__ import parse_args
+    self.assertRegex(fwserver.__version__, r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+      parse_args(["--version"])
+    self.assertEqual(cm.exception.code, 0)
+    self.assertEqual(out.getvalue().strip(), f"fwserver {fwserver.__version__}")
+
+
 if __name__ == "__main__":
   unittest.main()
