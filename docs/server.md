@@ -36,7 +36,8 @@ Leállítás: Ctrl+C vagy `SIGTERM`. A kilépési kód 1, ha az adatgyökér vag
 
 ## Működés
 
-Eszköztípusonként (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`, `ethlan`; az UDP-s típus
+Eszköztípusonként (alapból a beépített MasterGood-típusok: `rtumio`, `rtumsw`, `rtucsl`,
+`ethwan`, `ethlan`; más projekt típusai: lent, „Más projekt eszköztípusai”; az UDP-s típus
 eltéréseit lásd lent, „UDP”):
 
 - **Bejelentés:** `info_interval`-onként (60 s) újraolvassa a `<típus>/current`-et, és
@@ -131,6 +132,8 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
 | `[type.<típus>] chunk`, `chunk_interval` | a `[server]` értéke | eszköztípusonként eltérő darabméret és ütem (DECISIONS.md D-006) |
 | `[type.<típus>] transport` | `mqtt` | `udp`: a típus UDP-n megy (kell hozzá `[udp]`; `chunk` legfeljebb 1024) |
+| `[type.<típus>] max_size` | a beépített tábla (`rtumio`, `rtumsw`, `rtucsl`: 0x40000; `ethwan`, `ethlan`: 0x3c000) | a legnagyobb kép bájtban; nem beépített típusnál kötelező |
+| `[server] device_types` | üres: a beépített és a `max_size`-zal megadott típusok | a kiszolgált típusok listája, pl. `["xysens"]` |
 | `[udp] bind` | nincs (nincs UDP) | `"cím:port"`, pl. `"0.0.0.0:47100"`; alapértelmezett port nincs |
 | `[udp] allow` | üres: bármi | forráshálózatok listája, pl. `["10.0.0.0/8"]` |
 | `[udp] require_src_port` | `false` | `true`: csak a szerver portjáról küldött datagram (a LAN-kártya P-ről P-re küld; NAT mögött nem használható) |
@@ -177,3 +180,25 @@ nyersen (`mqtt rx <topic> <szöveg>`), a megismételtet is (pl. a két `st=run` 
 | `fwserver/store.py` | a firmware-tár: `current`, a kép betöltése |
 | `fwserver/image.py`, `sidecar.py` | a kép és a kísérőfájl ellenőrzése (a `fw_pack`-kal közös); mesterséges kép próbához |
 | `tools/fw_e2e.py` | próba a valódi brókeren, eszköz nélkül |
+
+## Más projekt eszköztípusai
+
+A szerver nem csak a MasterGood eszközeit szolgálhatja ki: egy másik projekt a saját
+adatgyökerével (D-003, D-010) és a saját típusaival fut, kódváltozás nélkül. Feltétel, hogy
+az eszközök a fwupd modult használják (`p=2`, MQTT vagy UDP), és a képük a mysc
+bootloaderének programinformációs tábláját hordozza (*docs/firmware_tar.md*).
+
+```toml
+[server]
+topic_prefix = "xy/fw"         # a projekt gyökere; egyezzen az eszközök fwupdTOPIC_ROOT-jával
+device_types = ["xysens"]      # csak ezeket szolgálja ki (a MasterGood-tipusokat nem)
+
+[type.xysens]
+max_size = 0x20000             # a tipus app-teruletenek merete (a firmware linker-leirasa)
+chunk    = 512
+```
+
+- A típusnév egy topic-szint és egy könyvtárnév: `[a-z0-9]`, 1–16 karakter.
+- A képet a `fw_pack` ugyanazzal a mérettel csomagolja: `--type xysens --max-size 0x20000`.
+- A projektnek saját Ed25519-kulcspár kell; a nyilvános fele az adatgyökér `keys/`-ében.
+

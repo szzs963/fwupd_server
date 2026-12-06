@@ -41,7 +41,8 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
 
   | Kapcsoló | Jelentés | Alapérték |
   |---|---|---|
-  | `--type` | eszköztípus (`rtumio`, `rtumsw`, `rtucsl`, `ethwan`, `ethlan`) | kötelező |
+  | `--type` | eszköztípus (beépített: `rtumio`, `rtumsw`, `rtucsl`, `ethwan`, `ethlan`; más: `[a-z0-9]`, 1–16 karakter) | kötelező |
+  | `--max-size` | a típus legnagyobb képe bájtban (pl. `0x20000`); egyezzen a szerver `[type.<típus>] max_size`-ával (*docs/server.md*) | a beépített tábla; más típusnál kötelező |
   | `--version` | a verzió: kiadás `X.Y.Z`, próba SemVer előzetes / build-jelöléssel (`0.0.2-dev+unknown`; D-007) | kötelező |
   | `--bin` | az app-kép | kötelező |
   | `--out` | a firmware-tár gyökere; léteznie kell | kötelező |

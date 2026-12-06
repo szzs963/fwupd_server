@@ -19,6 +19,12 @@ szabályokat a `/media/wrkvol/Projects/claude/common/changelog.md` írja le.
   - a `data` fejléce 26 B, darabonkénti CRC-32/MPEG-2-vel; aláírás még nincs
   - beállítás: `<adatgyökér>/config.toml` (minta: *config.example.toml*, D-003)
   - függőség: paho-mqtt 2.x (*requirements.txt*, D-004)
+- Más projekt eszköztípusai a `config.toml`-ban: `[type.<típus>] max_size` (a legnagyobb
+  kép), `[server] device_types` (a kiszolgált típusok); a `fw_pack` új `--max-size`
+  kapcsolója (*fwserver/config.py*, *fwserver/sidecar.py*, *tools/fw_pack.py*,
+  *docs/server.md* „Más projekt eszköztípusai”).
+  - alapérték a beépített MasterGood-tábla: aki nem állítja, annál a működés változatlan
+  - a típusnév `[a-z0-9]`, 1–16 karakter; nem beépített típushoz a `max_size` kötelező
 - A topic-előtag (`[server] topic_prefix`, `--prefix`) több szintű is lehet, pl. `mg/fw`, a
   MasterGood gyökere (szzs_sys_mqtt_protocol D-006; az eszközoldal: fwupd `fwupdTOPIC_ROOT`,
   develop `4b3a770`) (*fwserver/config.py*, *fwserver/core.py*, *docs/server.md*).

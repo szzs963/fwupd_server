@@ -65,6 +65,7 @@ class TypeState:
   chunk: int = 512
   chunk_interval: float = 0.15
   transport: str = "mqtt"
+  max_size: int = 0               # the largest image; 0: the built-in table
   image: Image | None = None
   problem: str | None = None      # last store problem, logged once
   next_info: float = 0.0
@@ -108,7 +109,10 @@ class ServerCore:
     self.types = {}
     for t in dev_types:
       tc = types.get(t) or TypeConfig(cfg.chunk, cfg.chunk_interval)
-      self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval, tc.transport)
+      max_size = tc.max_size or DEVICE_TYPES.get(t, 0)
+      if max_size <= 0:
+        raise ValueError(f"{t}: nem beepitett tipus, max_size kell")
+      self.types[t] = TypeState(t, tc.chunk, tc.chunk_interval, tc.transport, max_size)
       if tc.transport == "udp" and send_udp is None:
         raise ValueError(f"{t}: UDP-s tipus, de nincs UDP-kimenet")
     self.send_udp = send_udp
@@ -166,7 +170,7 @@ class ServerCore:
     if ts.image is not None and ts.image.version == version:
       return
     try:
-      image = load_image(self.store, ts.dev_type, version, self.verify_sig)
+      image = load_image(self.store, ts.dev_type, version, self.verify_sig, ts.max_size)
     except (StoreError, OSError) as e:
       self._drop_image(ts)
       self._set_problem(ts, str(e))

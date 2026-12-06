@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .protocol import CHUNK_SIZES
-from .sidecar import DEVICE_TYPES
+from .sidecar import DEVICE_TYPES, TYPE_RE
 
 
 class ConfigError(Exception):
@@ -52,6 +52,8 @@ class ServerConfig:
   idle_timeout: float = 30.0     # s without req after the queue ran empty
   stuck_timeout: float = 120.0   # s of 'dl' without progress before a warning
   reboot_timeout: float = 120.0  # s to wait for 'run' after 'reboot'
+  # the served device types; empty: the built-in ones and those with [type.<t>] max_size
+  device_types: list = field(default_factory=list)
 
 
 TRANSPORTS = ("mqtt", "udp")
@@ -64,6 +66,9 @@ class TypeConfig:
   chunk: int = 512
   chunk_interval: float = 0.15
   transport: str = "mqtt"  # mqtt: topics on the broker; udp: FWU datagrams ([udp])
+  # the largest image; 0: the built-in table (sidecar.DEVICE_TYPES); a type outside the
+  # table (another project's device) must give it
+  max_size: int = 0
 
 
 @dataclass(frozen=True)
@@ -97,7 +102,14 @@ class Config:
 
   def type_config(self, dev_type: str) -> TypeConfig:
     return self.types.get(dev_type) or TypeConfig(self.server.chunk,
-                                                  self.server.chunk_interval)
+                                                  self.server.chunk_interval,
+                                                  max_size=DEVICE_TYPES.get(dev_type, 0))
+
+  def device_types(self) -> tuple:
+    """The served types: [server] device_types, else the built-in and the configured ones."""
+    if self.server.device_types:
+      return tuple(self.server.device_types)
+    return tuple(DEVICE_TYPES) + tuple(t for t in self.types if t not in DEVICE_TYPES)
 
 
 def _section(raw: dict, name: str, cls, required=()):
@@ -161,6 +173,12 @@ def load(path: Path) -> Config:
               "reboot_timeout"):
     if getattr(server, key) <= 0:
       raise ConfigError(f"{path}: [server] {key}: pozitiv kell")
+  for t in server.device_types:
+    if not isinstance(t, str) or (t not in DEVICE_TYPES and t not in types):
+      raise ConfigError(f"{path}: [server] device_types: {t!r}: sem beepitett, sem "
+                        f"[type.{t}] max_size-zal megadott tipus")
+  if len(set(server.device_types)) != len(server.device_types):
+    raise ConfigError(f"{path}: [server] device_types: ismetlodo tipus")
   return Config(broker, server, types, udp)
 
 
@@ -170,13 +188,17 @@ def _types(raw: dict, server: ServerConfig) -> dict:
   types = {}
   for dev_type, sec in raw.items():
     name = f"type.{dev_type}"
-    if dev_type not in DEVICE_TYPES:
-      raise ConfigError(f"[{name}]: ismeretlen eszkoztipus ({', '.join(DEVICE_TYPES)})")
+    if not TYPE_RE.fullmatch(dev_type):
+      raise ConfigError(f"[{name}]: ervenytelen tipusnev ([a-z0-9], 1-16)")
     if not isinstance(sec, dict):
       raise ConfigError(f"[{name}]: nem tablazat")
     merged = {"chunk": server.chunk, "chunk_interval": server.chunk_interval,
-              "transport": "mqtt", **sec}
-    types[dev_type] = _section({name: merged}, name, TypeConfig)
+              "transport": "mqtt", "max_size": DEVICE_TYPES.get(dev_type, 0), **sec}
+    tc = _section({name: merged}, name, TypeConfig)
+    if tc.max_size <= 0:
+      raise ConfigError(f"[{name}]: nem beepitett tipus (beepitett: "
+                        f"{', '.join(DEVICE_TYPES)}): max_size kell (a legnagyobb kep, bajt)")
+    types[dev_type] = tc
   return types
 
 

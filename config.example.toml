@@ -21,6 +21,7 @@ password = ""
 # idle_timeout   = 30.0   # s req nelkul, miutan minden darab kiment
 # stuck_timeout  = 120.0  # s elorehaladas nelkul: figyelmeztetes
 # reboot_timeout = 120.0  # s a 'reboot' utan a 'run'-ig
+# device_types   = []     # ures: a beepitett es a [type.<t>] max_size-zal megadott tipusok
 
 # UDP-bemenet (fwupd D-008; docs/server.md). Nelkule nincs UDP. A port a projekt
 # beallitasa (alapertelmezett nincs); a LAN-kartya ugyanerrol a portrol kuld.
@@ -38,6 +39,10 @@ password = ""
 # [type.rtumio]
 # chunk          = 1024
 # chunk_interval = 0.15
+#
+# Another project's type (not built in): max_size is required (docs/server.md)
+# [type.xysens]
+# max_size       = 0x20000
 #
 # ethlan (LAN card): over UDP only, [udp] needed; chunk at most 1024
 # [type.ethlan]

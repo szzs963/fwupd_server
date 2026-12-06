@@ -188,7 +188,8 @@ def run(args) -> int:
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
   udp_types = [t for t, tc in cfg.types.items() if tc.transport == "udp"]
-  core = ServerCore(cfg.server, store, publish, types=cfg.types, flip_byte=args.flip_byte,
+  core = ServerCore(cfg.server, store, publish, dev_types=cfg.device_types(), types=cfg.types,
+                    flip_byte=args.flip_byte,
                     verify_sig=verify_sig, send_udp=send_udp if udp_sock else None,
                     udp_allowed=cfg.udp.allowed if cfg.udp else None)
   if udp_types:

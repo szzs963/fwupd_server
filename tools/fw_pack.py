@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fwserver.image import ImageError, check_image  # noqa: E402
 from fwserver.sidecar import (DEVICE_TYPES, RELEASE_RE, SidecarError,  # noqa: E402
-                              check_fields, load, render)
+                              check_fields, load, render, type_max_size)
 from fwserver.sign import (SignError, key_id, load_private, sign,  # noqa: E402
                            verify)
 
@@ -49,7 +49,11 @@ def parse_args(argv):
     description="Kiadott firmware-kep elhelyezese a firmware-tarban "
                 "(docs/firmware_tar.md).")
   p.add_argument("--type", required=True, dest="dev_type",
-                 help=f"eszkoztipus ({', '.join(sorted(DEVICE_TYPES))})")
+                 help=f"eszkoztipus (beepitett: {', '.join(sorted(DEVICE_TYPES))}; "
+                      "mas tipushoz --max-size kell)")
+  p.add_argument("--max-size", type=lambda s: int(s, 0),
+                 help="a tipus legnagyobb kepe bajtban (pl. 0x3c000); a beepitett "
+                      "tipusoknal elhagyhato, egyezzen a szerver [type.<tipus>] max_size-aval")
   p.add_argument("--version", required=True, help="a verzio: kiadas X.Y.Z, proba X.Y.Z-pre+build")
   p.add_argument("--bin", required=True, type=Path,
                  help="az app-kep, pl. build/bin/rtum_io_app.bin")
@@ -84,6 +88,7 @@ def collect(a) -> dict:
   except ValueError as e:
     raise PackError(f"a kiadas ideje nem ISO 8601: {released_text!r}") from e
   check_fields(a.dev_type, a.version, project, commit, released)
+  a.size = type_max_size(a.dev_type, a.max_size)
   if not a.no_tag_check:
     # a development version (0.0.2-dev, 0.1.0+abc) is only for tests (D-007)
     if not RELEASE_RE.fullmatch(a.version):
@@ -111,7 +116,7 @@ def pack(a) -> Path:
   except OSError as e:
     raise PackError(f"a kep nem olvashato: {e}") from e
   try:
-    info = check_image(data, DEVICE_TYPES[a.dev_type])
+    info = check_image(data, a.size)
   except ImageError as e:
     raise PackError(f"{a.bin}: {e}") from e
 
@@ -148,7 +153,7 @@ def pack(a) -> Path:
     toml_path = vdir / (Path(file_name).stem + ".toml")
     toml_path.write_text(text, encoding="utf-8")
     try:
-      load(toml_path)
+      load(toml_path, a.size)
     except SidecarError as e:
       raise PackError(f"az elkeszult konyvtar ellenorzese nem sikerult: {e}") from e
     os.rename(vdir, final)

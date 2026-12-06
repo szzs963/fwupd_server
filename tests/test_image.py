@@ -161,6 +161,20 @@ class FwPackTest(unittest.TestCase):
     self.assertNotEqual(r.returncode, 0)
     self.assertIn("eltolas", r.stderr)
 
+  def test_custom_type(self):
+    # another project's type: --max-size is required, and the image must fit
+    base = [sys.executable, "-B", str(ROOT / "tools/fw_pack.py"), "--type", "xysens",
+            "--version", "0.1.0", "--bin", str(self.bin), "--out", str(self.store),
+            "--repo", str(self.repo)]
+    r = subprocess.run(base + ["--max-size", "0x400"], capture_output=True, text=True)
+    self.assertNotEqual(r.returncode, 0, r.stderr)
+    r = subprocess.run(base + ["--max-size", "0x20000"], capture_output=True, text=True)
+    self.assertEqual(r.returncode, 0, r.stderr)
+    toml = self.store / "xysens/0.1.0/test_app.toml"
+    self.assertEqual(load(toml, 0x20000)["firmware"]["type"], "xysens")
+    with self.assertRaises(SidecarError):  # unknown type without a size
+      load(toml)
+
   def test_unknown_type(self):
     r = subprocess.run(
       [sys.executable, "-B", str(ROOT / "tools/fw_pack.py"),

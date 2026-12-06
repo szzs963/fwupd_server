@@ -164,6 +164,29 @@ class ConfigTest(unittest.TestCase):
       with self.assertRaises(ConfigError, msg=bad):
         load(self.write(base + bad + "\n"))
 
+  def test_custom_types(self):
+    # another project's device types (not in the built-in table)
+    base = '[broker]\nhost = "h"\n'
+    with self.assertRaises(ConfigError):  # not built-in: max_size is required
+      load(self.write(base + '[type.xysens]\nchunk = 256\n'))
+    for bad in ('[type.XY]\nmax_size = 1000\n', '[type.xy-1]\nmax_size = 1000\n',
+                '[type.xysens]\nmax_size = 0\n',
+                '[server]\ndevice_types = ["nope"]\n',
+                '[server]\ndevice_types = ["rtumio", "rtumio"]\n',
+                '[server]\ndevice_types = "rtumio"\n'):
+      with self.assertRaises(ConfigError, msg=bad):
+        load(self.write(base + bad))
+    cfg = load(self.write(base + '[type.xysens]\nmax_size = 0x20000\n'))
+    self.assertEqual(cfg.type_config("xysens").max_size, 0x20000)
+    self.assertEqual(cfg.type_config("rtumio").max_size, 256 * 1024)  # built-in default
+    self.assertEqual(cfg.device_types()[-1], "xysens")
+    self.assertIn("rtumio", cfg.device_types())
+    cfg = load(self.write(base + '[server]\ndevice_types = ["xysens"]\n'
+                          '[type.xysens]\nmax_size = 4096\n'))
+    self.assertEqual(cfg.device_types(), ("xysens",))
+    cfg = load(self.write(base + '[type.ethwan]\nmax_size = 1000\n'))  # built-in, overridden
+    self.assertEqual(cfg.type_config("ethwan").max_size, 1000)
+
   def test_type_sections(self):
     cfg = load(self.write('[broker]\nhost = "h"\n[server]\nchunk = 256\n'
                           '[type.rtumio]\nchunk = 32\n[type.rtumsw]\nchunk_interval = 1\n'))
@@ -324,6 +347,27 @@ class CoreTest(unittest.TestCase):
       core.on_message("mg/fw/rtumio/10.0.0.5/status", f"p=2 st=run md5={self.md5}".encode(),
                       1.0)
     self.assertTrue(any("10.0.0.5" in m for m in cm.output))
+
+  def test_custom_type(self):
+    # a type outside the built-in table, with its own size limit and prefix
+    put_image(self.store, "1.0.0", 3000, dev_type="xysens")
+    (self.store / "xysens" / "current").write_text("1.0.0\n")
+    net = FakeNet()
+    core = ServerCore(ServerConfig(topic_prefix="xy/fw"), self.store, net.publish,
+                      dev_types=("xysens",), types={"xysens": TypeConfig(512, 0.15,
+                                                                         max_size=4096)})
+    with self.assertLogs("fwserver", "INFO"):
+      core.tick(0.0)
+    self.assertEqual([t for t, p, q in net.sent], ["xy/fw/xysens/info"])
+    # the same image over a smaller limit is refused
+    net = FakeNet()
+    core = ServerCore(ServerConfig(), self.store, net.publish, dev_types=("xysens",),
+                      types={"xysens": TypeConfig(512, 0.15, max_size=2048)})
+    with self.assertLogs("fwserver", "WARNING"):
+      core.tick(0.0)
+    self.assertEqual(net.sent, [])
+    with self.assertRaises(ValueError):  # not built-in, no size
+      ServerCore(ServerConfig(), self.store, net.publish, dev_types=("xysens",))
 
   def test_info_retried_until_connected(self):
     self.net.up = False
