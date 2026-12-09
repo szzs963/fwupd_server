@@ -43,6 +43,9 @@ VERSION_MAX = 47
 TYPE_RE = re.compile(r"[a-z0-9]{1,16}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
+# the image file name: only in the store and in the sidecar 'file', never on the wire;
+# '+' allowed, it comes with SemVer build metadata (B_0.0.1-dev+proba1_app.bin)
+FILE_NAME_RE = re.compile(r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]*")
 MD5_RE = re.compile(r"[0-9a-f]{32}")
 # [signature] (DECISIONS.md D-005): pure Ed25519 over the whole image file
 SIG_ALG = "ed25519"
@@ -83,6 +86,14 @@ def check_fields(dev_type: str, version: str, project: str, commit: str,
     raise SidecarError("a kiadas idejebol hianyzik az eltolas (idozona)")
 
 
+def check_file_name(file_name: str) -> None:
+  """Check the image file name the way the sidecar and the store need it."""
+  if not FILE_NAME_RE.fullmatch(file_name):
+    raise SidecarError(
+      f"ervenytelen kepfajl-nev (betu, szam, '_', '.', '+', '-'; nem kezdodhet ponttal): "
+      f"{file_name!r}")
+
+
 def render(dev_type: str, version: str, file_name: str, length: int,
            md5: str, project: str, commit: str, released: datetime,
            key_id: str = "", sig: str = "") -> str:
@@ -90,8 +101,9 @@ def render(dev_type: str, version: str, file_name: str, length: int,
 
   Without sig the [signature] table is left out (unsigned image).
   """
-  if not NAME_RE.fullmatch(file_name) or not MD5_RE.fullmatch(md5):
-    raise SidecarError(f"ervenytelen fajlnev vagy MD5: {file_name!r}, {md5!r}")
+  check_file_name(file_name)
+  if not MD5_RE.fullmatch(md5):
+    raise SidecarError(f"ervenytelen MD5: {md5!r}")
   if sig and (not SIG_RE.fullmatch(sig) or not KEY_ID_RE.fullmatch(key_id)):
     raise SidecarError("ervenytelen alairas vagy kulcsazonosito")
   signature = (
@@ -155,7 +167,7 @@ def load(toml_path: Path, max_size: int | None = None) -> dict:
     raise SidecarError(
       f"{toml_path}: a tipus/verzio ({dev_type}/{version}) nem egyezik "
       f"a konyvtarral ({vdir.parent.name}/{vdir.name})")
-  if not NAME_RE.fullmatch(file_name) or Path(file_name).stem != toml_path.stem:
+  if not FILE_NAME_RE.fullmatch(file_name) or Path(file_name).stem != toml_path.stem:
     raise SidecarError(f"{toml_path}: a kepfajl neve nem illik hozza: {file_name!r}")
   try:
     data = (vdir / file_name).read_bytes()

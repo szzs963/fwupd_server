@@ -53,6 +53,8 @@ protokoll, amelyen a képeket kiküldi: `/media/wrkvol/Projects/fwupd/docs/proto
   | `--no-tag-check` | a tag- és tisztaság-ellenőrzés kikapcsolása, csak próbához | |
 
   A `fw_pack` megtagadja a csomagolást, ha:
+  - a `--bin` fájl neve más karaktert is tartalmaz, mint betű, szám, `_`, `.`, `+`, `-`,
+    vagy ponttal kezdődik (a tárban ezzel a névvel áll, `firmware.file`);
   - a verzió nem SemVer-alakú (legfeljebb 47 karakter: ennyit tárol az eszköz az `info` `v=` mezőjéből, D-008), vagy fejlesztői verzió (`-…`,
     `+…`) `--no-tag-check` nélkül: a kiadás mindig tiszta `X.Y.Z` (D-007);
   - a commiton nincs `vX.Y.Z` tag, a repó `HEAD`-je nem a kiadási commit, vagy a
@@ -113,7 +115,7 @@ sig = "<128 hexa>"
 | `format` | a kísérőfájl formátumának verziója, most `1` | ismeretlen értéknél nem tölti be |
 | `firmware.type` | eszköztípus, a topic-ág neve | eltér a könyvtár nevétől: nem tölti be |
 | `firmware.version` | a tag `v` nélkül; ez az `info` `v=` mezője | eltér a könyvtár nevétől: nem tölti be |
-| `firmware.file` | a kép fájlneve, ugyanebben a könyvtárban | |
+| `firmware.file` | a kép fájlneve (a `--bin` neve), ugyanebben a könyvtárban; betű, szám, `_`, `.`, `+`, `-`, ponttal nem kezdődhet | más névvel nem tölti be |
 | `firmware.len` | a kép hossza (= a táblabeli programhossz) | újraszámolja és összeveti |
 | `firmware.md5` | az eszközoldali azonosító: a táblabeli MD5 szabványos alakja (fwupd `protokoll.md`), **nem** a fájl `md5sum`-ja | újraszámolja és összeveti |
 | `source.*` | eredet: projekt, a kiadási commit teljes hash-e, ideje (eltolással, pl. `+01:00`, mert a szerver több gépen fut) | csak naplózza |

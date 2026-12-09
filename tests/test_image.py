@@ -157,6 +157,29 @@ class FwPackTest(unittest.TestCase):
     self.assertIn("nem tiszta", r.stderr)
     self.assertEqual(self.run_pack("--no-tag-check").returncode, 0)
 
+  def test_file_name(self):
+    # '+' comes with SemVer build metadata in the file name (2026-12-09, mbmc)
+    plus = self.bin.with_name("B_0.0.1-dev+proba1_app.bin")
+    self.bin.rename(plus)
+    self.bin = plus
+    r = self.run_pack("--no-tag-check", version="0.0.1-dev+proba1")
+    self.assertEqual(r.returncode, 0, r.stderr)
+    vdir = self.store / "rtumio/0.0.1-dev+proba1"
+    sc = load(vdir / "B_0.0.1-dev+proba1_app.toml")
+    self.assertEqual(sc["firmware"]["file"], "B_0.0.1-dev+proba1_app.bin")
+    # a bad name: a clear message, before anything is created in the store
+    for bad in ("a b_app.bin", ".hidden_app.bin", "a#_app.bin"):
+      bad_bin = self.bin.with_name(bad)
+      self.bin.rename(bad_bin)
+      self.bin = bad_bin
+      r = self.run_pack(version="0.1.0")
+      self.assertNotEqual(r.returncode, 0, bad)
+      self.assertIn("kepfajl-nev", r.stderr)
+      self.assertNotIn("MD5", r.stderr)
+      self.assertFalse((self.store / "rtumio/0.1.0").exists())
+    self.assertEqual([p.name for p in (self.store / "rtumio").iterdir()],
+                     ["0.0.1-dev+proba1"])
+
   def test_released_needs_offset(self):
     r = self.run_pack("--released", "2026-12-02T14:45:00")
     self.assertNotEqual(r.returncode, 0)

@@ -32,6 +32,12 @@ MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
 
 ### Fixed
 
+- A `fw_pack` elfogadja a `+`-t a kép fájlnevében (pl. `B_0.0.1-dev+proba1_app.bin`); eddig
+  „ervenytelen fajlnev vagy MD5” üzenettel megtagadta, és üres típuskönyvtárat hagyott a
+  tárban (*fwserver/sidecar.py*, *tools/fw_pack.py*; 0.1.0 óta).
+  - rossz fájlnévnél a hiba most a nevet nevezi meg, és a tárban semmi nem jön létre
+  - a ponttal kezdődő fájlnév ezentúl nem megengedett (a `fw_pack` és a szerver sem fogadja el)
+
 ### Security
 
 ### Dependencies

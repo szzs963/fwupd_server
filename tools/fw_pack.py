@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fwserver.image import ImageError, check_image  # noqa: E402
 from fwserver.sidecar import (DEVICE_TYPES, RELEASE_RE, SidecarError,  # noqa: E402
-                              check_fields, load, render, type_max_size)
+                              check_file_name, check_fields, load, render,
+                              type_max_size)
 from fwserver.sign import (SignError, key_id, load_private, sign,  # noqa: E402
                            verify)
 
@@ -88,6 +89,8 @@ def collect(a) -> dict:
   except ValueError as e:
     raise PackError(f"a kiadas ideje nem ISO 8601: {released_text!r}") from e
   check_fields(a.dev_type, a.version, project, commit, released)
+  # the store keeps the input file name: check it before anything is created
+  check_file_name(a.bin.name)
   a.size = type_max_size(a.dev_type, a.max_size)
   if not a.no_tag_check:
     # a development version (0.0.2-dev, 0.1.0+abc) is only for tests (D-007)

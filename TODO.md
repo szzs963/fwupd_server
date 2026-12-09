@@ -4,13 +4,6 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Hibák
 
-- A `fw_pack` elutasítja a `+`-t tartalmazó bemeneti fájlnevet (pl.
-  `B_0.0.1-dev+proba1_app.bin`), és a hibaüzenet félrevezető (*fwserver/sidecar.py* `render()`,
-  `NAME_RE`: „ervenytelen fajlnev vagy MD5”, a tábla-MD5-tel). (2026-12-09)
-  - a tárbeli név a bemeneti fájl neve; vagy a név szabálya engedje a `+`-t (SemVer build), vagy
-    a hiba mondja meg, mi a gond; kerülőút: `+` nélküli névre másolni
-    (*docs/notes/2026-12-09-mbmc-soros-padproba.md*)
-
 ## Tervezett
 
 - A szerver saját belépése a Satrax-brókeren; ma a közös (gyenge) belépéssel kapcsolódik
