@@ -40,7 +40,9 @@ MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
 
 - Soros szállítás: egységtesztek (eszközszimulátorral: teljes frissítés, visszhang,
   elveszett válasz, néma eszköz) és a teljes szerver pty-n, bróker nélkül, `FRISSITVE`-ig.
-  Valódi eszközön (SAMS70, `szzs_sw_mbmc`) még nem.
+  Valódi eszközön: a SyncDAQforPowerGrid `szzs_sw_mbmc`-je (SAMS70, v311, konzolos port,
+  115200, 256 B), R1, bróker nélkül, aláírt képpel, `FRISSITVE`-ig, ismétlés nélkül, az
+  alapértelmezett gazdaidőkkel (*docs/notes/2026-12-09-mbmc-soros-padproba.md*).
 
 ## [0.1.0] - 2026-12-06 17:45
 

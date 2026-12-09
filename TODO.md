@@ -4,12 +4,14 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Hibák
 
-## Tervezett
+- A `fw_pack` elutasítja a `+`-t tartalmazó bemeneti fájlnevet (pl.
+  `B_0.0.1-dev+proba1_app.bin`), és a hibaüzenet félrevezető (*fwserver/sidecar.py* `render()`,
+  `NAME_RE`: „ervenytelen fajlnev vagy MD5”, a tábla-MD5-tel). (2026-12-09)
+  - a tárbeli név a bemeneti fájl neve; vagy a név szabálya engedje a `+`-t (SemVer build), vagy
+    a hiba mondja meg, mi a gond; kerülőút: `+` nélküli névre másolni
+    (*docs/notes/2026-12-09-mbmc-soros-padproba.md*)
 
-- A soros szállítás padpróbája a SAMS70-es `szzs_sw_mbmc`-vel (UART0, konzolos port, 256 B-os
-  chunk); utána a gazda idői véglegesek (D-012). (2026-12-09)
-  - típus `mbmc`, eszközazonosító `mbmc-0001` (a felhasználó, 2026-12-09); `hw=`:
-    `SDAQ-<a SAMS70 UID-ja b64url>`, addig `SDAQ4PG-MBMC` (szzs_sw_mbmc, posta -9eb4)
+## Tervezett
 
 - A szerver saját belépése a Satrax-brókeren; ma a közös (gyenge) belépéssel kapcsolódik
   (*/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/satrax/config.toml*, DECISIONS.md D-010). (2026-12-06)
