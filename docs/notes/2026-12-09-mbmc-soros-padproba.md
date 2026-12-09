@@ -44,3 +44,9 @@ megfelelnek, nem kellett állítani.
 
 **Következmény:** a TODO padpróba-pontja lezárva (CHANGELOG `Verification`); új TODO: a
 `fw_pack` és a `+`-os fájlnév. A szerver leállítva, a port szabad; a kártyán a B kép fut.
+
+**Kiegészítés 2026-12-09:** az mbmc commitolta a képek forrását (posta -ac47): az A kép
+(`0.0.1-dev`) forrása bájtra a `18b6bf4` (szzs_sw_mbmc, main), a B (`0.0.1-dev+proba1`) csak a
+`strgSwVersion`-ben tér el, külön commitja nincs. A tárbeli kísérőfájl `commit` mezője a
+csomagoláskor ismert `99ea997` maradt (próbakép, nem írjuk át). Az mbmc jegyzete: `b07a324`,
+*docs/notes/2026-12-09-fwupd-padproba-v311.md*.
