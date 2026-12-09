@@ -6,6 +6,11 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
 
 ## Tervezett
 
+- A soros szállítás padpróbája a SAMS70-es `szzs_sw_mbmc`-vel (UART0, konzolos port, 256 B-os
+  chunk); utána a gazda idői véglegesek (D-012). (2026-12-09)
+  - típus `mbmc`, eszközazonosító `mbmc-0001` (a felhasználó, 2026-12-09); `hw=`:
+    `SDAQ-<a SAMS70 UID-ja b64url>`, addig `SDAQ4PG-MBMC` (szzs_sw_mbmc, posta -9eb4)
+
 - A szerver saját belépése a Satrax-brókeren; ma a közös (gyenge) belépéssel kapcsolódik
   (*/media/wrkvol/Projects/satrax/MasterGoodProject/fw_data/satrax/config.toml*, DECISIONS.md D-010). (2026-12-06)
 - A protokoll: `/media/wrkvol/Projects/fwupd/docs/protokoll.md` (2. változat, fwupd D-010). A szerver
@@ -25,9 +30,6 @@ Szabályok: `/media/wrkvol/Projects/claude/common/feljegyzesek.md`.
     aláírás formátuma (128 hexa, a teljes képre, RFC 8032 pure) a 2. fázisban rögzül.
 
 ## Ötletek, eldöntendő
-
-- A szerver bróker nélkül is fusson, ha csak UDP-s típus van (most a `[broker]` kötelező,
-  és a kapcsolódási hibát percenként naplózza; D-009). (2026-12-04)
 
 - A `fw_pack` a verziót a képből olvassa, ne kézzel kapja (most eltérhet a futó
   verziótól, D-007); előbb tisztázni, hogy a programinformációs tábla tartalmazza-e. (2026-12-04)

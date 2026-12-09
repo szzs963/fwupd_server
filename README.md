@@ -5,7 +5,8 @@ Python 3-ban. Több projekt is használhatja, mindegyik a saját adatgyökeréve
 D-011); az első a MasterGood. A MasterGoodnál: az MQTT-brókeren keresztül új firmware-t
 juttat az eszközökre (RTUM_IO, RTUM_SWITCH, RTUC_SLAVE, RTUC_MASTER, a WAN-kártya),
 eszköztípusonként saját topic-ágon; a közvetlen UDP-s eszközökre (a LAN-kártya) UDP-n
-(D-009).
+(D-009). Soros vonalon (USB-soros átalakítón) is frissít, maga a gazda szerepében,
+bróker nélkül is (D-012; első: a SyncDAQforPowerGrid `szzs_sw_mbmc`-je).
 
 A tervezett működés (a protokoll még alakul):
 
@@ -92,6 +93,9 @@ A bejelentett verziót ezután kézzel kell kijelölni (`<tár>/<típus>/current
 ```sh
 ~/.venvs/fwupd_server/bin/python -B -m fwserver [--data <adatgyökér>] [--debug]
 ```
+
+Soros típushoz a felhasználónak írási joga kell legyen a portra (jellemzően a `dialout`
+csoport).
 
 **A verzió** egyetlen forrása a `fwserver/__init__.py` `__version__`-e (a `fw_pack` és a
 `tools/` is ezt a csomagot használja); a szerver induláskor naplózza, a `--version` kiírja.

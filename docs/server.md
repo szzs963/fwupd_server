@@ -1,7 +1,7 @@
 # A szerver
 
-A szerver az MQTT-brókeren át, illetve UDP-n (ha be van állítva) juttatja ki a
-firmware-tárban kijelölt képeket. A
+A szerver az MQTT-brókeren át, illetve UDP-n és soros vonalon (ha be van állítva) juttatja
+ki a firmware-tárban kijelölt képeket. A
 protokoll gazdája az eszközoldal, a közös fwupd modul: `/media/wrkvol/Projects/fwupd/docs/protokoll.md`, 2. változat
 (`p=2`; a topicok, az üzenetek, az eszköz állapotgépe); ez a leírás csak a szerver működését és
 beállításait írja le.
@@ -113,14 +113,51 @@ socketen fogad (`[udp] bind`), ugyanabban a folyamatban, mint az MQTT. Eltérés
 - **`--debug`:** minden beérkezett datagram hexában, a `poll` és a kiküldött `info` is.
 - A `status` ugyanúgy naplózódik, mint MQTT-n (`FRISSITVE`, `HARDVERCSERE` stb.).
 
+## Soros vonal
+
+A `transport = "serial"` típus (első: a SyncDAQforPowerGrid `szzs_sw_mbmc`-je, SAMS70, a
+konzollal közös UART0-n) a protokoll soros keretezését beszéli
+(`/media/wrkvol/Projects/fwupd/docs/protokoll_serial.md`, fwupd D-006; DECISIONS.md D-012):
+`FWU <fajta>[ <tartalom>]*<crc>\r\n`. A szerver itt maga a gazda (a C-közvetítő,
+fwupd `src/relay/fwupd_relay.c` szerepében), bróker nélkül is. Portonként egy eszköz
+(`[serial.<név>]`), saját olvasószállal, ugyanabban a folyamatban.
+
+- **A gazda vezérel:** egyszerre egy kérdés (`id`, `info`, `data`, `poll`), minden kérdésre
+  egy válasz (`ok`, `busy`, `noid`, `req`, `status`). Sorrend: `id` (ha `noid` jött) →
+  `info` (ha esedékes) → `data` (ha az eszköz letölt, és van küldendő darab) → `poll`
+  (`t_poll`-onként).
+- **`info`:** `info_interval`-onként (a bejelentés ütemében), képváltáskor, az `id` után,
+  és ha a `req` más képre szól. Kép nélkül nincs `info`.
+- **`data`:** az eszköz `req`-jének darabjai, index szerint körbe; a következő darab a
+  válasz után megy (az ütemet a válasz adja, a `chunk_interval` itt nem számít). Csak
+  `st=erase`/`st=dl` után; `run`, `verify`, `bad`, `reboot` után a halmaz kiürül.
+- **Türelem és ismétlés:** a protokoll „Menet” és „Idők” szerint (`t_resp`, `n_retry`,
+  `t_busy`, `t_busy_max`, `t_reboot_max`, `t_poll`; portonként állítható). Ha az eszköz
+  nem válaszol, a napló egyszer figyelmeztet („nem valaszol”), a gazda `t_poll`-onként
+  `poll`-lal próbálkozik, és az első válasznál (jellemzően `noid`) újrakezdi.
+- **A vonal szemete** (CLI-s port): a gazda eldobja a sort, ha nincs benne `FWU `, rossz a
+  CRC-je, vagy nem az eszköz fajtája (visszhang); a sor elején álló promptot (`> FWU ok*…`)
+  átlépi: a sort az utolsó `FWU `-tól veszi, a CRC onnan véd. A kérdés nélkül érkező
+  választ eldobja. Megnyitáskor egy Ctrl-C-t (0x03) küld: a CLI eldobja a félig begépelt
+  sort.
+- **A port** kizárólagosan nyílik (`TIOCEXCL`): futás közben más (terminál) nem
+  nyithatja meg. Törlés alatt a vonalra írt bájtok elvesznek; a konzolra ilyenkor gépelni
+  sem szabad. Nyers mód, 8N1, áramlásvezérlés nélkül; csak Linuxon (`termios`).
+- **Állapot:** a `status` ugyanúgy naplózódik, mint MQTT-n (`FRISSITVE`, `HARDVERCSERE`
+  stb.); a `--debug` minden ki- és bemenő sort is naplóz (`tx`, `rx`).
+
 ## Beállítások: `<adatgyökér>/config.toml`
 
 Minta: `config.example.toml`. **A fájl a bróker jelszavát tartalmazza**: gitben nincs,
 a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 
+A `[broker]` elhagyható, ha a szerver csak UDP-s és soros típust szolgál ki: ilyenkor
+nincs MQTT-kapcsolat, a beépített (MQTT-s) típusok alapból nincsenek a kiszolgáltak
+között, és MQTT-s típus nem adható meg.
+
 | Kulcs | Alapérték | Jelentés |
 |---|---|---|
-| `[broker] host` | kötelező | a bróker címe |
+| `[broker] host` | kötelező, ha van `[broker]` | a bróker címe |
 | `port` | 1883 | |
 | `username`, `password` | üres | üres felhasználónévvel nincs hitelesítés |
 | `client_id` | `fw_server` | |
@@ -134,12 +171,17 @@ a tartalmát nem írjuk ki. Ismeretlen kulcs vagy rossz típus hibát ad.
 | `stuck_timeout` | 120.0 | s előrehaladás nélkül: figyelmeztetés |
 | `reboot_timeout` | 120.0 | s a `reboot` és a `run` között: hiba |
 | `[type.<típus>] chunk`, `chunk_interval` | a `[server]` értéke | eszköztípusonként eltérő darabméret és ütem (DECISIONS.md D-006) |
-| `[type.<típus>] transport` | `mqtt` | `udp`: a típus UDP-n megy (kell hozzá `[udp]`; `chunk` legfeljebb 1024) |
+| `[type.<típus>] transport` | `mqtt` | `udp`: a típus UDP-n megy (kell hozzá `[udp]`; `chunk` legfeljebb 1024); `serial`: soros vonalon (kell hozzá legalább egy `[serial.<név>]`) |
 | `[type.<típus>] max_size` | a beépített tábla (`rtumio`, `rtumsw`, `rtucsl`: 0x40000; `ethwan`, `ethlan`: 0x3c000) | a legnagyobb kép bájtban; nem beépített típusnál kötelező |
 | `[server] device_types` | üres: a beépített és a `max_size`-zal megadott típusok | a kiszolgált típusok listája, pl. `["xysens"]` |
 | `[udp] bind` | nincs (nincs UDP) | `"cím:port"`, pl. `"0.0.0.0:47100"`; alapértelmezett port nincs |
 | `[udp] allow` | üres: bármi | forráshálózatok listája, pl. `["10.0.0.0/8"]` |
 | `[udp] require_src_port` | `false` | `true`: csak a szerver portjáról küldött datagram (a LAN-kártya P-ről P-re küld; NAT mögött nem használható) |
+| `[serial.<név>] port` | kötelező | a soros port, pl. `/dev/ttyUSB0`; tartósabb a `/dev/serial/by-id/…` |
+| `[serial.<név>] type` | kötelező | egy `transport = "serial"` típus |
+| `[serial.<név>] id` | kötelező | az eszközazonosító, ezt kapja az eszköz az `id` sorban (fwupd D-002) |
+| `[serial.<név>] baud` | 115200 | 9600 … 921600 |
+| `[serial.<név>] t_resp`, `n_retry`, `t_busy`, `t_busy_max`, `t_reboot_max`, `t_poll` | 0.5, 3, 0.2, 10.0, 60.0, 1.0 | a gazda idői (s; `n_retry` darab), fwupd `protokoll_serial.md` „Idők” |
 
 A `chunk` egy kép kiszolgálása közben nem változik: a szerver induláskor olvassa be.
 
@@ -175,8 +217,9 @@ nyersen (`mqtt rx <topic> <szöveg>`), a megismételtet is (pl. a két `st=run` 
 
 | Modul | Feladat |
 |---|---|
-| `fwserver/__main__.py` | indítás, MQTT (paho-mqtt), UDP-socket, napló |
+| `fwserver/__main__.py` | indítás, MQTT (paho-mqtt), UDP-socket, soros portok, napló |
 | `fwserver/core.py` | a szerver logikája MQTT és socket nélkül (tesztelhető) |
+| `fwserver/serial.py` | a soros gazda (`SerialLink`, I/O nélkül) és a port megnyitása |
 | `fwserver/protocol.py` | az üzenetek felépítése és feldolgozása |
 | `fwserver/crc.py` | CRC-32/MPEG-2 |
 | `fwserver/config.py` | a `config.toml` beolvasása és ellenőrzése |
@@ -188,7 +231,7 @@ nyersen (`mqtt rx <topic> <szöveg>`), a megismételtet is (pl. a két `st=run` 
 
 A szerver nem csak a MasterGood eszközeit szolgálhatja ki: egy másik projekt a saját
 adatgyökerével (D-003, D-010) és a saját típusaival fut, kódváltozás nélkül. Feltétel, hogy
-az eszközök a fwupd modult használják (`p=2`, MQTT vagy UDP), és a képük a mysc
+az eszközök a fwupd modult használják (`p=2`, MQTT, UDP vagy soros vonal), és a képük a mysc
 bootloaderének programinformációs tábláját hordozza (*docs/firmware_tar.md*).
 
 ```toml
@@ -204,4 +247,18 @@ chunk    = 512
 - A típusnév egy topic-szint és egy könyvtárnév: `[a-z0-9]`, 1–16 karakter.
 - A képet a `fw_pack` ugyanazzal a mérettel csomagolja: `--type xysens --max-size 0x20000`.
 - A projektnek saját Ed25519-kulcspár kell; a nyilvános fele az adatgyökér `keys/`-ében.
+
+Soros eszközhöz, bróker nélkül (a típus neve és az azonosító itt csak példa):
+
+```toml
+[type.xyser]
+transport = "serial"
+max_size  = 0x20000
+chunk     = 256                # konzolos porton a CLI sorpufferehez (protokoll_serial.md)
+
+[serial.xy1]
+port = "/dev/serial/by-id/usb-..."
+type = "xyser"
+id   = "xy-0001"
+```
 

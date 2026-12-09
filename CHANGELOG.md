@@ -12,7 +12,19 @@ MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
 
 ### Added
 
+- Soros szállítás: a `transport = "serial"` típust a szerver soros vonalon frissíti
+  (`FWU`-sorok, fwupd `protokoll_serial.md`), a gazda szerepében; portonként egy eszköz
+  (`[serial.<név>]`; *fwserver/serial.py*, *docs/server.md* „Soros vonal”).
+  - a konzollal (CLI) közös porton is: a prompt, a visszhang és a többi kiírás kiszűrve
+  - az idők a protokoll alapértékei, portonként állíthatók
+  - csak Linuxon (`termios`); új függőség nincs
+  - Részletek: DECISIONS.md D-012
+
 ### Changed
+
+- A `[broker]` elhagyható, ha a szerver csak UDP-s és soros típust szolgál ki; ilyenkor
+  nincs MQTT-kapcsolat (és nincs percenkénti kapcsolódási figyelmeztetés). Brókerrel a
+  viselkedés változatlan.
 
 ### Deprecated
 
@@ -25,6 +37,10 @@ MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
 ### Dependencies
 
 ### Verification
+
+- Soros szállítás: egységtesztek (eszközszimulátorral: teljes frissítés, visszhang,
+  elveszett válasz, néma eszköz) és a teljes szerver pty-n, bróker nélkül, `FRISSITVE`-ig.
+  Valódi eszközön (SAMS70, `szzs_sw_mbmc`) még nem.
 
 ## [0.1.0] - 2026-12-06 17:45
 

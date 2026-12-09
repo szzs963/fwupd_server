@@ -1,4 +1,4 @@
-"""fw_server: firmware distribution over MQTT, and over UDP if [udp] is configured.
+"""fw_server: firmware distribution over MQTT, UDP ([udp]) and serial lines ([serial.<n>]).
 
 Run from the project root with the venv's Python (README.md):
 
@@ -9,6 +9,7 @@ import argparse
 import dataclasses
 import logging
 import logging.handlers
+import os
 import queue
 import signal
 import socket
@@ -20,6 +21,7 @@ from pathlib import Path
 from . import __version__
 from .config import ConfigError, load, valid_topic_prefix
 from .core import ServerCore
+from .serial import SerialError, open_port, write_all
 from .sign import PUBLIC_KEY_FILE, SignError, load_public, verify
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
@@ -28,7 +30,7 @@ log = logging.getLogger("fwserver")
 
 def parse_args(argv):
   p = argparse.ArgumentParser(prog="fwserver",
-                              description="Firmware-szerver MQTT-n at (README.md).")
+                              description="Firmware-szerver MQTT-n, UDP-n es soros vonalon (README.md).")
   p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
   p.add_argument("--data", type=Path, default=DEFAULT_DATA,
                  help=f"az adatgyoker (alapertek: {DEFAULT_DATA})")
@@ -93,7 +95,7 @@ def make_client(cfg, inbox: queue.Queue, subscriptions: list, stopping: list):
     log.warning("nem sikerult kapcsolodni: %s:%d; ujraprobalas", cfg.host, cfg.port)
 
   def on_message(client, userdata, msg):
-    inbox.put((msg.topic, msg.payload, None))
+    inbox.put(("mqtt", msg.topic, msg.payload))
 
   client.on_connect = on_connect
   client.on_disconnect = on_disconnect
@@ -127,6 +129,32 @@ def open_udp(udp, inbox: queue.Queue, stopping: list):
   return sock
 
 
+# Ctrl-C: the device CLI drops a half typed line, so the first FWU line is not
+# spoiled by what was on the line before (fwupd, posta 20261209-120627-23b5)
+CLI_CANCEL = b"\x03"
+
+
+def open_serial(sc, inbox: queue.Queue, stopping: list) -> int:
+  """Open [serial.<name>]; a reader thread puts ("serial", name, bytes) into the inbox."""
+  fd = open_port(sc.port, sc.baud)
+  write_all(fd, CLI_CANCEL)
+
+  def reader():
+    while not stopping:
+      try:
+        data = os.read(fd, 4096)  # VTIME: returns empty after 0.1 s of silence
+      except OSError as e:
+        if not stopping:
+          log.error("soros %s: olvasasi hiba: %s", sc.name, e)
+          time.sleep(1.0)
+        continue
+      if data:
+        inbox.put(("serial", sc.name, data))
+
+  threading.Thread(target=reader, name=f"serial-{sc.name}", daemon=True).start()
+  return fd
+
+
 def run(args) -> int:
   data = args.data.resolve()
   if not data.is_dir():
@@ -143,7 +171,7 @@ def run(args) -> int:
       return 1
     cfg = dataclasses.replace(cfg, server=dataclasses.replace(cfg.server,
                                                              topic_prefix=args.prefix))
-  if args.client_id:
+  if args.client_id and cfg.broker is not None:
     cfg = dataclasses.replace(cfg, broker=dataclasses.replace(cfg.broker,
                                                              client_id=args.client_id))
   store = (args.store or data / "firmware").resolve()
@@ -183,9 +211,27 @@ def run(args) -> int:
       return False
     return True
 
+  serial_fds = {}
+  for sc in cfg.serial:
+    if sc.dev_type not in cfg.device_types():
+      continue
+    try:
+      serial_fds[sc.name] = open_serial(sc, inbox, stop)
+    except SerialError as e:
+      log.error("soros %s: %s", sc.name, e)
+      stop.append(1)
+      for fd in serial_fds.values():
+        os.close(fd)
+      return 1
+    log.info("soros %s: %s %d baud, %s/%s", sc.name, sc.port, sc.baud, sc.dev_type,
+             sc.device_id)
+
+  def write_serial(name: str, line: bytes) -> bool:
+    return write_all(serial_fds[name], line)
+
   def publish(topic: str, payload: bytes, qos: int) -> bool:
-    client = holder["client"]
-    if not client.is_connected():
+    client = holder.get("client")
+    if client is None or not client.is_connected():
       return False
     return client.publish(topic, payload, qos=qos, retain=False).rc == 0
 
@@ -193,39 +239,51 @@ def run(args) -> int:
   core = ServerCore(cfg.server, store, publish, dev_types=cfg.device_types(), types=cfg.types,
                     flip_byte=args.flip_byte,
                     verify_sig=verify_sig, send_udp=send_udp if udp_sock else None,
-                    udp_allowed=cfg.udp.allowed if cfg.udp else None)
+                    udp_allowed=cfg.udp.allowed if cfg.udp else None,
+                    serial=cfg.serial, write_serial=write_serial)
   if udp_types:
     log.info("UDP-s tipusok (MQTT-n nincs bejelentes): %s", ", ".join(udp_types))
-  client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
-  holder["client"] = client
+  client = None
+  if cfg.broker is not None:
+    client = make_client(cfg.broker, inbox, core.subscriptions(), stop)
+    holder["client"] = client
 
   signal.signal(signal.SIGINT, lambda *_: stop.append(1))
   signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
 
-  log.info("fw_server %s indul; adatgyoker: %s, tar: %s, broker: %s:%d, elotag: %s",
-           __version__, data, store, cfg.broker.host, cfg.broker.port, cfg.server.topic_prefix)
-  client.connect_async(cfg.broker.host, cfg.broker.port, keepalive=cfg.broker.keepalive)
-  client.loop_start()
+  broker = (f"{cfg.broker.host}:{cfg.broker.port}" if cfg.broker is not None
+            else "nincs (csak UDP / soros)")
+  log.info("fw_server %s indul; adatgyoker: %s, tar: %s, broker: %s, elotag: %s",
+           __version__, data, store, broker, cfg.server.topic_prefix)
+  if client is not None:
+    client.connect_async(cfg.broker.host, cfg.broker.port, keepalive=cfg.broker.keepalive)
+    client.loop_start()
   try:
     while not stop:
       now = time.monotonic()
       core.tick(now)
-      timeout = min(max(core.next_deadline() - time.monotonic(), 0.0), 1.0)
+      now = time.monotonic()
+      timeout = min(max(core.next_deadline(now) - now, 0.0), 1.0)
       try:
-        topic, payload, addr = inbox.get(timeout=timeout)
+        source, a, b = inbox.get(timeout=timeout)
       except queue.Empty:
         continue
-      if addr is None:
-        core.on_message(topic, payload, time.monotonic())
+      if source == "mqtt":
+        core.on_message(a, b, time.monotonic())
+      elif source == "udp":
+        core.on_datagram(a, b, time.monotonic())
       else:
-        core.on_datagram(payload, addr, time.monotonic())
+        core.on_serial(a, b, time.monotonic())
   finally:
     stop.append(1)
     log.info("fw_server leall")
-    client.disconnect()
-    client.loop_stop()
+    if client is not None:
+      client.disconnect()
+      client.loop_stop()
     if udp_sock is not None:
       udp_sock.close()
+    for fd in serial_fds.values():
+      os.close(fd)
   return 0
 
 

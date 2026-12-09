@@ -1,6 +1,7 @@
 # Minta a szerver konfiguraciojahoz (README.md, DECISIONS.md D-003).
 # Masold a <adatgyoker>/config.toml helyre, es ott toltsd ki.
 # A kitoltott fajl a broker jelszavat tartalmazza: gitbe nem kerulhet.
+# A [broker] elhagyhato, ha csak UDP-s es soros tipus van (docs/server.md).
 
 [broker]
 host     = "broker.example"
@@ -49,3 +50,17 @@ password = ""
 # transport      = "udp"
 # chunk          = 1024
 # chunk_interval = 0.040  # the card takes one 1024 B chunk in ~30 ms (pad, 2026-12-05)
+#
+# Serial line (fwupd D-006, DECISIONS.md D-012): one device per [serial.<name>] port
+# [type.xyser]
+# transport      = "serial"
+# max_size       = 0x20000
+# chunk          = 256     # on a console (CLI) port: fits the CLI line buffer
+#
+# [serial.xy1]
+# port           = "/dev/ttyUSB0"  # better: /dev/serial/by-id/...
+# type           = "xyser"
+# id             = "xy-0001"       # the device id, sent in the 'id' line
+# baud           = 115200
+# Host times (fwupd protokoll_serial.md "Idok"), s; the defaults:
+# t_resp = 0.5, n_retry = 3, t_busy = 0.2, t_busy_max = 10.0, t_reboot_max = 60.0, t_poll = 1.0

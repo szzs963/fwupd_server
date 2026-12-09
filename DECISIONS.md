@@ -336,3 +336,43 @@ könyvtárában; a remote a `SatraxKft/szzs_sw_fw_server`.
 **Következmények:** a munkamenet postacíme `Projects/fwupd_server` (a régi
 `Projects/satrax/MasterGoodProject/szzs_sw_fw_server` helyett). A régi útvonalra hivatkozó
 élő leírásokat a gazdáik frissítik; a lezárt jegyzetek változatlanok.
+
+## D-012: Soros szállítás a szerverben: a szerver maga a gazda; a `[broker]` elhagyható (2026-12-09)
+
+**Állapot:** elfogadva (a felhasználó, 2026-12-09; a fwupd kérésére, posta
+20261209-120236-60a0)
+
+**Helyzet:** az első SAMS70-es eszköz (SyncDAQforPowerGrid `szzs_sw_mbmc`, `sdaq4pg_mcu`
+kártya) a fwupd soros szállítását (fwupd D-006) a konzollal közös UART0-n futtatja. Nincs
+rajta MQTT, és nincs RTUM/RTUC gazda: a gazda a PC (USB-soros átalakító). Kell egy PC-s
+gazda a közvetítő (fwupd `src/relay/fwupd_relay.c`) szerepében. A projektnek nincs
+brókere.
+
+**Döntés:**
+- A szerver új szállítást kap: `[type.<t>] transport = "serial"`, portonként egy eszköz
+  (`[serial.<név>]`: port, típus, eszközazonosító, sebesség, a gazda idői). A szerver maga
+  a gazda: kérdez (`id`, `info`, `data`, `poll`), a soros protokoll menete és idői szerint
+  (`fwserver/serial.py`, `SerialLink`), ugyanabban a folyamatban és ugyanazzal a
+  `core.py`-jal, mint az MQTT és az UDP (D-009).
+- A `[broker]` elhagyható, ha nincs MQTT-s típus; ilyenkor nincs MQTT-kapcsolat.
+- A `data` ütemét a válasz adja (a következő darab a válasz után megy); a
+  `chunk_interval` soros típusra nem számít.
+- A port nyitása a szabványos könyvtárral (`termios`, csak Linux), kizárólagosan
+  (`TIOCEXCL`); megnyitáskor egy Ctrl-C a CLI félsorát törli.
+- A konzol szemete ellen: a sort az utolsó `FWU `-tól vesszük (a CRC onnan véd), így a
+  sor elején álló prompt nem rontja el a választ.
+
+**Indoklás és elvetett lehetőségek:**
+- Elvetve: külön Python-gazda soros ↔ MQTT között (a C-közvetítő PC-s mása) — brókert
+  kívánna egy bróker nélküli projektben, és egy folyamattal több futna; a szerverben a
+  szállítás típusonként már megvan (D-009).
+- Elvetve: pyserial — a `termios` elég (nyers mód, sebesség, időkorlátos olvasás), és nem
+  kell új függőség; a szerver úgyis Linuxon fut.
+- A gazda nem tárolja az `info`-t (`T_INFO_MAX`): a szerver maga a forrás, minden
+  bejelentés friss.
+- Portonként egy eszköz: a soros protokollban nincs címzés, egy vonalon egy eszköz van.
+
+**Következmények:** a D-009 „a szerver MQTT nélkül nem fut” következménye ezzel megszűnt.
+Egy port egyszerre csak egy szerverpéldányé (D-003); futás közben a konzol nem
+használható. A típus neve és az eszközazonosító a fogyasztó projekt döntése
+(`config.toml`). A gazda idői a padpróba után véglegesek.

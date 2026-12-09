@@ -10,7 +10,8 @@ The behaviour follows /media/wrkvol/Projects/fwupd/docs/protokoll_mqtt.md, "A sz
   following 'run' are reported.
 A type with transport "udp" (fwupd D-008) is not announced on MQTT: a device polls, the
 'info' and the 'data' go to the sender's address, with a pending set and pace per
-device.
+device. A type with transport "serial" (fwupd D-006, DECISIONS.md D-012) has one device per
+serial line; the server is the relay there (serial.SerialLink): it asks, the device answers.
 Several server instances on one type branch are not guarded against (D-003).
 """
 
@@ -23,6 +24,7 @@ from typing import Callable
 from . import protocol
 from .config import ServerConfig, TypeConfig
 from .protocol import ProtocolError
+from .serial import SerialLink
 from .sidecar import DEVICE_TYPES
 from .store import Image, StoreError, current_version, load_image
 
@@ -37,6 +39,8 @@ UDP_DUP_WINDOW = 1.0
 Publish = Callable[[str, bytes, int], bool]
 # send_udp(datagram, (ip, port)) -> True if handed to the socket
 SendUdp = Callable[[bytes, tuple], bool]
+# write_serial(name of the [serial.<name>] section, line) -> True if written
+WriteSerial = Callable[[str, bytes], bool]
 
 
 @dataclass
@@ -71,6 +75,7 @@ class TypeState:
   next_info: float = 0.0
   mqtt: Sender = field(default_factory=Sender)
   peers: dict = field(default_factory=dict)  # udp: device id -> UdpPeer
+  links: dict = field(default_factory=dict)  # serial: [serial.<name>] -> SerialLink
 
 
 @dataclass
@@ -95,7 +100,8 @@ class ServerCore:
                dev_types=tuple(DEVICE_TYPES), flip_byte: int | None = None,
                verify_sig: Callable[[bytes, str], None] | None = None,
                types: dict | None = None, send_udp: SendUdp | None = None,
-               udp_allowed: Callable[[str, int], bool] | None = None):
+               udp_allowed: Callable[[str, int], bool] | None = None,
+               serial: tuple = (), write_serial: WriteSerial | None = None):
     self.cfg = cfg
     # checks the image signature; None: unsigned images are announced too
     self.verify_sig = verify_sig
@@ -116,6 +122,19 @@ class ServerCore:
       if tc.transport == "udp" and send_udp is None:
         raise ValueError(f"{t}: UDP-s tipus, de nincs UDP-kimenet")
     self.send_udp = send_udp
+    self.links = {}  # [serial.<name>] -> SerialLink
+    for sc in serial:
+      ts = self.types.get(sc.dev_type)
+      if ts is None or ts.transport != "serial":
+        continue  # not served
+      if write_serial is None:
+        raise ValueError(f"{sc.dev_type}: soros tipus, de nincs soros kimenet")
+      link = SerialLink(sc.name, sc.dev_type, sc.device_id,
+                        lambda line, n=sc.name: write_serial(n, line), self, sc.timing)
+      ts.links[sc.name] = self.links[sc.name] = link
+    for t, ts in self.types.items():
+      if ts.transport == "serial" and not ts.links:
+        raise ValueError(f"{t}: soros tipus, de nincs hozza soros port")
     self.udp_allowed = udp_allowed or (lambda ip, port: True)
     self.denied = set()  # source (ip, port) pairs not allowed, logged once
     self.devices = {}  # (type, device id) -> Device
@@ -153,6 +172,8 @@ class ServerCore:
     ts.mqtt = Sender()
     for peer in ts.peers.values():
       peer.sender = Sender()
+    for link in ts.links.values():
+      link.drop_pending()
 
   def refresh(self, ts: TypeState) -> None:
     """Follow <type>/current; called before every announcement."""
@@ -362,6 +383,61 @@ class ServerCore:
       return True
     return self.send_udp(datagram, addr)
 
+  # --- serial lines (fwupd D-006; serial.Host) ----------------------------
+
+  def on_serial(self, name: str, data: bytes, now: float) -> None:
+    """Bytes read from the port of [serial.<name>]."""
+    link = self.links.get(name)
+    if link is not None:
+      link.feed(data, now)
+
+  def serial_info(self, link: SerialLink) -> bytes | None:
+    ts = self.types[link.dev_type]
+    img = ts.image
+    if img is None:
+      return None
+    log.debug("%s: info v=%s md5=%s", link.label, img.version, img.md5)
+    return protocol.info_payload(img.version, img.md5, len(img.data), ts.chunk, img.sig)
+
+  def serial_data(self, link: SerialLink, index: int) -> bytes | None:
+    ts = self.types[link.dev_type]
+    img = ts.image
+    if img is None or index >= protocol.n_chunks(len(img.data), ts.chunk):
+      return None
+    offset = index * ts.chunk
+    return protocol.data_payload(img.md5, index, ts.chunk, img.data[offset:offset + ts.chunk])
+
+  def serial_req(self, link: SerialLink, content: bytes, now: float) -> list:
+    ts = self.types[link.dev_type]
+    try:
+      req = protocol.parse_req(content)
+    except ProtocolError as e:
+      log.warning("%s: hibas req (%s): %s", link.label, e, content[:120])
+      return []
+    if req.device_id != link.device_id:
+      log.warning("%s: a req id=%s mezoje nem a port eszkozazonositoja, eldobva", link.label,
+                  req.device_id)
+      return []
+    if ts.image is not None and req.md5 != ts.image.md5:
+      log.info("%s: req mas kepre (md5=%s): info az aktualissal", link.label, req.md5)
+      link.announce()
+      return []
+    missing = self._check_req(ts, req, link.label)
+    if missing is None:
+      return []
+    if not link.pending and missing:
+      log.info("%s: kuldes indul (soros %s, %d darab)", link.label, link.name, len(missing))
+    return missing
+
+  def serial_status(self, link: SerialLink, content: bytes, now: float) -> None:
+    ts = self.types[link.dev_type]
+    try:
+      st = protocol.parse_status_payload(link.device_id, content)
+    except ProtocolError as e:
+      log.warning("%s: hibas status (%s): %s", link.label, e, content[:120])
+      return
+    self._on_status(ts, st, now)
+
   def _on_status(self, ts: TypeState, st: protocol.Status, now: float) -> None:
     dev = self.devices.setdefault((ts.dev_type, st.device_id), Device())
     md5 = st.fields.get("md5", "")
@@ -428,6 +504,9 @@ class ServerCore:
       if now >= ts.next_info:
         self.refresh(ts)
         ts.next_info = now + self.cfg.info_interval
+        if ts.image is not None and ts.transport == "serial":
+          for link in ts.links.values():
+            link.announce()
         if ts.image is not None and ts.transport == "mqtt":
           img = ts.image
           if not self.publish(protocol.topic(self.cfg.topic_prefix, ts.dev_type, "info"),
@@ -439,6 +518,9 @@ class ServerCore:
         topic = protocol.topic(self.cfg.topic_prefix, ts.dev_type, "data")
         self._send(ts, ts.mqtt, now, lambda p: self.publish(topic, p, 0))
         self._idle(ts.mqtt, now, ts.dev_type)
+      elif ts.transport == "serial":
+        for link in ts.links.values():
+          link.tick(now)
       else:
         for device_id, peer in ts.peers.items():
           self._send(ts, peer.sender, now, lambda p: self._udp_out(ts, device_id, peer.addr,
@@ -496,9 +578,10 @@ class ServerCore:
                   dev.reboot_md5)
         dev.reboot_at = None
 
-  def next_deadline(self) -> float:
+  def next_deadline(self, now: float) -> float:
     """The earliest time tick() has something to do."""
     times = [ts.next_info for ts in self.types.values()]
+    times += [link.next_deadline(now) for link in self.links.values()]
     for ts in self.types.values():
       senders = [ts.mqtt] + [peer.sender for peer in ts.peers.values()]
       times += [s.next_send for s in senders if s.pending]

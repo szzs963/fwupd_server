@@ -9,7 +9,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .protocol import CHUNK_SIZES
+from .protocol import CHUNK_SIZES, DEVICE_ID_RE
+from .serial import BAUDS, Timing
 from .sidecar import DEVICE_TYPES, TYPE_RE
 
 
@@ -56,7 +57,7 @@ class ServerConfig:
   device_types: list = field(default_factory=list)
 
 
-TRANSPORTS = ("mqtt", "udp")
+TRANSPORTS = ("mqtt", "udp", "serial")
 UDP_CHUNK_MAX = 1024  # a data datagram must fit 1472 bytes (fwupd protokoll_udp.md, D-008)
 
 
@@ -65,7 +66,8 @@ class TypeConfig:
   """Per device type transfer settings: [type.<type>], defaults from [server]."""
   chunk: int = 512
   chunk_interval: float = 0.15
-  transport: str = "mqtt"  # mqtt: topics on the broker; udp: FWU datagrams ([udp])
+  # mqtt: topics on the broker; udp: FWU datagrams ([udp]); serial: FWU lines ([serial.<n>])
+  transport: str = "mqtt"
   # the largest image; 0: the built-in table (sidecar.DEVICE_TYPES); a type outside the
   # table (another project's device) must give it
   max_size: int = 0
@@ -94,11 +96,23 @@ class UdpConfig:
 
 
 @dataclass(frozen=True)
+class SerialConfig:
+  """[serial.<name>]: one device on one serial line (fwupd D-006; DECISIONS.md D-012)."""
+  name: str
+  port: str          # e.g. /dev/ttyUSB0, /dev/serial/by-id/...
+  dev_type: str      # a [type.<t>] with transport = "serial"
+  device_id: str     # sent in the 'id' line; the device has no id of its own
+  baud: int = 115200
+  timing: Timing = Timing()
+
+
+@dataclass(frozen=True)
 class Config:
-  broker: BrokerConfig
+  broker: BrokerConfig | None  # None: no MQTT (only udp and serial types)
   server: ServerConfig
   types: dict = field(default_factory=dict)  # type -> TypeConfig, only the configured ones
   udp: UdpConfig | None = None
+  serial: tuple = ()  # SerialConfig
 
   def type_config(self, dev_type: str) -> TypeConfig:
     return self.types.get(dev_type) or TypeConfig(self.server.chunk,
@@ -106,10 +120,16 @@ class Config:
                                                   max_size=DEVICE_TYPES.get(dev_type, 0))
 
   def device_types(self) -> tuple:
-    """The served types: [server] device_types, else the built-in and the configured ones."""
+    """The served types: [server] device_types, else the built-in and the configured ones.
+
+    Without a broker the built-in MQTT types are not served by default.
+    """
     if self.server.device_types:
       return tuple(self.server.device_types)
-    return tuple(DEVICE_TYPES) + tuple(t for t in self.types if t not in DEVICE_TYPES)
+    types = tuple(DEVICE_TYPES) + tuple(t for t in self.types if t not in DEVICE_TYPES)
+    if self.broker is None:
+      types = tuple(t for t in types if self.type_config(t).transport != "mqtt")
+    return types
 
 
 def _section(raw: dict, name: str, cls, required=()):
@@ -142,14 +162,16 @@ def load(path: Path) -> Config:
     raise ConfigError(f"nincs konfiguracio: {path} (minta: config.example.toml)") from e
   except (OSError, tomllib.TOMLDecodeError) as e:
     raise ConfigError(f"{path}: nem olvashato: {e}") from e
-  unknown = set(raw) - {"broker", "server", "type", "udp"}
+  unknown = set(raw) - {"broker", "server", "type", "udp", "serial"}
   if unknown:
     raise ConfigError(f"{path}: ismeretlen szakasz: {', '.join(sorted(unknown))}")
   try:
-    broker = _section(raw, "broker", BrokerConfig, required=("host",))
+    broker = (_section(raw, "broker", BrokerConfig, required=("host",))
+              if "broker" in raw else None)
     server = _section(raw, "server", ServerConfig)
     types = _types(raw.get("type", {}), server)
     udp = _udp(raw["udp"]) if "udp" in raw else None
+    serial = _serial(raw.get("serial", {}), types)
   except ConfigError as e:
     raise ConfigError(f"{path}: {e}") from e
   for name, tc in [("server", server)] + [(f"type.{t}", c) for t, c in types.items()]:
@@ -165,7 +187,10 @@ def load(path: Path) -> Config:
         raise ConfigError(f"{path}: [type.{t}] transport = udp, de nincs [udp] szakasz")
       if tc.chunk > UDP_CHUNK_MAX:
         raise ConfigError(f"{path}: [type.{t}] chunk: UDP-n legfeljebb {UDP_CHUNK_MAX}")
-  if not 0 < broker.port < 65536:
+    if tc.transport == "serial" and not any(sc.dev_type == t for sc in serial):
+      raise ConfigError(f"{path}: [type.{t}] transport = serial, de nincs hozza "
+                        f"[serial.<nev>] type = \"{t}\"")
+  if broker is not None and not 0 < broker.port < 65536:
     raise ConfigError(f"{path}: [broker] port: hibas")
   if not valid_topic_prefix(server.topic_prefix):
     raise ConfigError(f"{path}: [server] topic_prefix: hibas")
@@ -179,7 +204,14 @@ def load(path: Path) -> Config:
                         f"[type.{t}] max_size-zal megadott tipus")
   if len(set(server.device_types)) != len(server.device_types):
     raise ConfigError(f"{path}: [server] device_types: ismetlodo tipus")
-  return Config(broker, server, types, udp)
+  cfg = Config(broker, server, types, udp, serial)
+  if broker is None:
+    mqtt = [t for t in cfg.device_types() if cfg.type_config(t).transport == "mqtt"]
+    if mqtt:
+      raise ConfigError(f"{path}: nincs [broker], de MQTT-s tipus is van: {', '.join(mqtt)}")
+    if not cfg.device_types():
+      raise ConfigError(f"{path}: nincs [broker], es nincs UDP-s vagy soros tipus sem")
+  return cfg
 
 
 def _types(raw: dict, server: ServerConfig) -> dict:
@@ -226,3 +258,51 @@ def _udp(sec) -> UdpConfig:
   if not isinstance(same_port, bool):
     raise ConfigError("[udp] require_src_port: bool kell")
   return UdpConfig(host, int(port), nets, same_port)
+
+
+_TIMING_KEYS = {"t_resp": float, "n_retry": int, "t_busy": float, "t_busy_max": float,
+                "t_reboot_max": float, "t_poll": float}
+
+
+def _serial(raw, types: dict) -> tuple:
+  """[serial.<name>] port = "/dev/ttyUSB0", type = "sdaq", id = "...", baud, times."""
+  if not isinstance(raw, dict):
+    raise ConfigError("[serial]: nem tablazat")
+  out = []
+  for name, sec in raw.items():
+    where = f"[serial.{name}]"
+    if not isinstance(sec, dict):
+      raise ConfigError(f"{where}: nem tablazat")
+    unknown = set(sec) - {"port", "type", "id", "baud"} - set(_TIMING_KEYS)
+    if unknown:
+      raise ConfigError(f"{where}: ismeretlen kulcs: {', '.join(sorted(unknown))}")
+    for key in ("port", "type", "id"):
+      if not isinstance(sec.get(key), str) or not sec[key]:
+        raise ConfigError(f"{where} {key}: szoveg kell")
+    dev_type, device_id = sec["type"], sec["id"]
+    if dev_type not in types or types[dev_type].transport != "serial":
+      raise ConfigError(f"{where} type: {dev_type!r}: nincs [type.{dev_type}] "
+                        f"transport = \"serial\"")
+    if not DEVICE_ID_RE.fullmatch(device_id):
+      raise ConfigError(f"{where} id: hibas eszkozazonosito: {device_id!r}")
+    baud = sec.get("baud", 115200)
+    if isinstance(baud, bool) or baud not in BAUDS:
+      raise ConfigError(f"{where} baud: {', '.join(str(b) for b in BAUDS)} egyike kell")
+    times = {}
+    for key, want in _TIMING_KEYS.items():
+      if key not in sec:
+        continue
+      value = sec[key]
+      if want is float and isinstance(value, int) and not isinstance(value, bool):
+        value = float(value)
+      if not isinstance(value, want) or isinstance(value, bool) or value <= 0:
+        raise ConfigError(f"{where} {key}: pozitiv {want.__name__} kell")
+      times[key] = value
+    out.append(SerialConfig(name, sec["port"], dev_type, device_id, baud, Timing(**times)))
+  for a in range(len(out)):
+    for b in range(a):
+      if out[a].port == out[b].port:
+        raise ConfigError(f"[serial.{out[a].name}] port: mar a [serial.{out[b].name}] hasznalja")
+      if (out[a].dev_type, out[a].device_id) == (out[b].dev_type, out[b].device_id):
+        raise ConfigError(f"[serial.{out[a].name}] id: mar a [serial.{out[b].name}] hasznalja")
+  return tuple(out)
