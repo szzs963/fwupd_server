@@ -376,3 +376,44 @@ brókere.
 Egy port egyszerre csak egy szerverpéldányé (D-003); futás közben a konzol nem
 használható. A típus neve és az eszközazonosító a fogyasztó projekt döntése
 (`config.toml`). A gazda idői a padpróba után véglegesek.
+
+## D-013: Egy brókeren projektenként külön példány; a SyncDAQ az MQTT-n is (2026-12-14)
+
+**Állapot:** elfogadva (a felhasználó, 2026-12-14; a döntései a sam9x60 munkamenet útján,
+posta 20261214-154539-9535)
+
+**Helyzet:** a SyncDAQ S70-e (`szzs_sw_mbmc`, típus `mbmc`) ezentúl a SAM9X60 kártyán át
+is frissül: a SAM MQTT-kliens, a fwupd p=2 közvetítője, és a J9-en éri el az S70-et. A
+felhasználó döntései (2026-12-14): a bróker a Satrax-bróker (a SyncDAQ-nak nem lesz
+sajátja), a szerver az R1-en fut a kötetről, kézzel indítva; `id` = `mbmc-0001`, a SAM
+beállításából; a konzolos (soros, padi) frissítés is megmarad (D-012). A Satrax-brókeren már
+fut a MasterGood példánya (D-010, `mg/fw`).
+
+**Döntés:**
+- A SyncDAQ-nak a Satrax-brókeren **saját példánya** van, saját adatgyökérrel:
+  `/media/wrkvol/Projects/satrax/SyncDAQforPowerGridProject/fw_data/satrax` (D-011 szerint a
+  projektnél). Topic-gyökér `sdaq/fw`, MQTT-kliens `fw_server_sdaq_r1`, a közös belépéssel
+  (D-010). Az `mbmc` itt MQTT-s típus.
+- A D-010 „brókerenként egy példány” szabálya így pontosodik: **brókerenként és
+  projektenként** (topic-gyökerenként) egy példány. Egy brókeren a példányok
+  kliensazonosítója különbözik.
+- A soros padi példány (`fw_data/pad`, D-012) változatlanul megmarad; ugyanaz az `mbmc`
+  típus két példányban, két szállítással.
+- A két tár külön van. Az mbmc képében nincs bróker, tehát ugyanaz a kép mindkettőbe
+  mehet, de a pad-tárban a próbaképeket a mbmc munkamenet váltogatja; a Satrax-tárba csak
+  kiadott (vagy kifejezetten oda szánt) kép kerül, a `fw_pack --out`-tal.
+
+**Indoklás és elvetett lehetőségek:**
+- Elvetve: egy példány a MasterGooddal közösen — egy példánynak egy topic-gyökere
+  (`topic_prefix`), egy nyilvános kulcsa (D-005: a kulcs projektenként) és egy
+  adatgyökere van; a SyncDAQ-é `sdaq/fw`, más kulcs, és az adatai a saját projektjénél
+  vannak (D-011). Ehhez kódváltozás kellene, és a két projekt képei egy tárba kerülnének.
+- Elvetve: közös tár a paddal (symlink) — a pad `current`-jét a próbák alatt váltogatják;
+  az éles brókeren ez véletlen bejelentést okozna.
+- Kód nem változik: a közvetítő a szerver felől ugyanolyan, mint a MasterGood gazdái.
+
+**Következmények:** az indítás `--data …/SyncDAQforPowerGridProject/fw_data/satrax`; éles
+brókeren csak a felhasználó kifejezett kérésére (MasterGoodProject CLAUDE.md). Egy
+`mbmc`-eszközt egyszerre csak az egyik példány éri el (a SAM vagy a konzol). A darabméret
+(`chunk`, most 256, mint a konzolon) a J9-keret korlátja szerint véglegesítendő (fwupd,
+mbmc). A Satrax-brókeren ACL nincs; a SAM is a közös belépést használja (a felhasználó, 2026-12-14).

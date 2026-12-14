@@ -123,6 +123,15 @@ szerverpéldány futhat, erről az üzemeltetés gondoskodik (D-003).
 A titkos kulcs: `/media/wrkvol/Projects/satrax/MasterGoodProject/fw_keys/`. A MasterGood üzemeltetési szabályai (testlab, éles bróker):
 `/media/wrkvol/Projects/satrax/MasterGoodProject/CLAUDE.md`.
 
+## A SyncDAQ példányai (D-012, D-013)
+
+A kulcs: `/media/wrkvol/Projects/satrax/SyncDAQforPowerGridProject/fw_keys/`. Az éles (Satrax) brókeren a szerver csak a felhasználó kifejezett kérésére indul.
+
+| Példány | Szállítás | Gép | Adatgyökér |
+|---|---|---|---|
+| pad | soros (konzol, J-Link VCOM) | R1, a kötetről | `/media/wrkvol/Projects/satrax/SyncDAQforPowerGridProject/fw_data/pad` |
+| Satrax | MQTT (`sdaq/fw`), a SAM9X60 közvetít | R1, a kötetről | `/media/wrkvol/Projects/satrax/SyncDAQforPowerGridProject/fw_data/satrax` |
+
 ## Dokumentáció
 
 - `CHANGELOG.md` — változások verziónként
