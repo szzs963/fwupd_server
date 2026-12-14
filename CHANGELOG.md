@@ -49,6 +49,9 @@ MasterGoodProject alatt, DECISIONS.md D-011) története a git logban van.
   Valódi eszközön: a SyncDAQforPowerGrid `szzs_sw_mbmc`-je (SAMS70, v311, konzolos port,
   115200, 256 B), R1, bróker nélkül, aláírt képpel, `FRISSITVE`-ig, ismétlés nélkül, az
   alapértelmezett gazdaidőkkel (*docs/notes/2026-12-09-mbmc-soros-padproba.md*).
+- MQTT-n közvetítővel: a SyncDAQ `mbmc`-je a Satrax-brókeren, a SAM9X60 közvetítésével (fwupd
+  0.7.0 relay, J9) `FRISSITVE`-ig, 512 B-os darabokkal, ismétlés nélkül; a `current` futás
+  közben váltva (*docs/notes/2026-12-14-mbmc-satrax-sam9x60-proba.md*, DECISIONS.md D-013).
 
 ## [0.1.0] - 2026-12-06 17:45
 
